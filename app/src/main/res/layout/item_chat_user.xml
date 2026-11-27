@@ -30,7 +30,7 @@
             android:layout_gravity="end"
             android:layout_marginTop="4dp"
             android:fontFamily="@font/plus_jakarta_sans"
-            android:textColor="#CCDAE8FF"
+            android:textColor="#B8CDF5"
             android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>

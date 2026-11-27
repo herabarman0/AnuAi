@@ -6,16 +6,25 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_main_gradient">
 
-    <!-- মিনিমাল প্রফেশনাল টপ বার -->
+    <com.herabarman.anuai.ui.view.DeepBlueAuroraView
+        android:id="@+id/auroraBackdrop"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- মিনিমাল ক্লিন টপ বার -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="18dp"
+        android:paddingHorizontal="20dp"
         android:paddingTop="12dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="8dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -35,7 +44,7 @@
                 android:letterSpacing="0.02"
                 android:text="অণু"
                 android:textColor="@color/text_primary"
-                android:textSize="25sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -46,7 +55,7 @@
                 android:background="@drawable/bg_chip_glass"
                 android:fontFamily="@font/hind_siliguri"
                 android:paddingHorizontal="10dp"
-                android:paddingVertical="3dp"
+                android:paddingVertical="4dp"
                 android:text="● প্রস্তুত"
                 android:textColor="@color/status_green"
                 android:textSize="11sp" />
@@ -58,96 +67,53 @@
             android:layout_height="48dp"
             android:layout_marginEnd="8dp"
             android:background="@drawable/bg_chip_glass"
-            android:contentDescription="অটোমেশন ও মেমোরি"
+            android:contentDescription="কাস্টম স্কিল ও মেমোরি"
             android:padding="13dp"
             android:src="@drawable/ic_brain" />
 
         <ImageButton
-            android:id="@+id/btnPermissions"
+            android:id="@+id/btnSettings"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_chip_glass"
-            android:contentDescription="সিস্টেম সেটিংস"
+            android:contentDescription="সেটিংস"
             android:padding="13dp"
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
-    <!-- কন্ট্রোল ও সার্ভিস স্ট্যাটাস পিল -->
-    <HorizontalScrollView
-        android:id="@+id/statusScroll"
+    <!-- কেবল অ্যাক্সেসিবিলিটি বন্ধ থাকলে ছোট্ট রিমাইন্ডার পিল -->
+    <TextView
+        android:id="@+id/bannerEnableControl"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:clipToPadding="false"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="4dp"
-        android:scrollbars="none"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="2dp"
+        android:background="@drawable/bg_chip_glass"
+        android:fontFamily="@font/hind_siliguri"
+        android:gravity="center"
+        android:minHeight="40dp"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        android:text="পুরো ফোন নিয়ন্ত্রণ করতে সেটিংস থেকে Accessibility চালু করুন →"
+        android:textColor="@color/status_amber"
+        android:textSize="12sp"
+        android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topBar">
+        app:layout_constraintTop_toBottomOf="@id/topBar" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/chipControlMode"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:drawablePadding="6dp"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="12dp"
-                android:text="হাইব্রিড কন্ট্রোল"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                app:drawableStartCompat="@drawable/ic_shield" />
-
-            <TextView
-                android:id="@+id/chipVoiceService"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:drawablePadding="6dp"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="12dp"
-                android:text="ব্যাকগ্রাউন্ড ভয়েস"
-                android:textColor="@color/status_amber"
-                android:textSize="12sp"
-                app:drawableStartCompat="@drawable/ic_voice_wave" />
-
-            <TextView
-                android:id="@+id/chipFloatingOrb"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:background="@drawable/bg_chip_glass"
-                android:drawablePadding="6dp"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="12dp"
-                android:text="ফ্লোটিং বাবল"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                app:drawableStartCompat="@drawable/ic_overlay" />
-        </LinearLayout>
-    </HorizontalScrollView>
-
-    <!-- বৃহৎ অডিও-রিয়্যাক্টিভ ভয়েস অরব (২১৬dp) -->
+    <!-- বৃহৎ ক্লিন ভয়েস অরব (২৩২dp) -->
     <FrameLayout
         android:id="@+id/orbContainer"
-        android:layout_width="216dp"
-        android:layout_height="216dp"
-        android:layout_marginTop="2dp"
+        android:layout_width="232dp"
+        android:layout_height="232dp"
+        android:layout_marginTop="8dp"
         android:clickable="true"
         android:contentDescription="কথা বলতে অরবে ট্যাপ করুন"
         android:focusable="true"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/statusScroll">
+        app:layout_constraintTop_toBottomOf="@id/bannerEnableControl">
 
         <com.herabarman.anuai.ui.view.VoiceOrbView
             android:id="@+id/voiceOrbView"
@@ -156,37 +122,29 @@
 
         <View
             android:id="@+id/orbCoreRing"
-            android:layout_width="134dp"
-            android:layout_height="134dp"
+            android:layout_width="142dp"
+            android:layout_height="142dp"
             android:layout_gravity="center"
             android:background="@drawable/orb_core" />
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/orbAvatarImage"
-            android:layout_width="124dp"
-            android:layout_height="124dp"
+            android:layout_width="134dp"
+            android:layout_height="134dp"
             android:layout_gravity="center"
             android:scaleType="centerCrop"
             android:src="@drawable/img_anu_orb"
             app:shapeAppearanceOverlay="@style/CircleImage" />
-
-        <ImageView
-            android:id="@+id/orbMicIcon"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:layout_gravity="center"
-            android:alpha="0.92"
-            android:contentDescription="ভয়েস মাইক"
-            android:src="@drawable/ic_mic" />
     </FrameLayout>
 
     <TextView
         android:id="@+id/tvOrbStatus"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
         android:fontFamily="@font/hind_siliguri"
-        android:paddingHorizontal="24dp"
-        android:text="কথা বলতে ট্যাপ করুন অথবা নাম ধরে ডাকুন"
+        android:paddingHorizontal="28dp"
+        android:text="ট্যাপ করুন অথবা Anu / Anamika / Maya বলে ডাকুন"
         android:textAlignment="center"
         android:textColor="@color/text_secondary"
         android:textSize="13sp"
@@ -199,119 +157,22 @@
         android:id="@+id/rvChat"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="10dp"
         android:clipToPadding="false"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="6dp"
-        app:layout_constraintBottom_toTopOf="@id/quickCommandsScroll"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        app:layout_constraintBottom_toTopOf="@id/inputBar"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tvOrbStatus" />
 
-    <!-- কুইক অ্যাকশন শর্টকাট -->
-    <HorizontalScrollView
-        android:id="@+id/quickCommandsScroll"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:clipToPadding="false"
-        android:paddingHorizontal="14dp"
-        android:paddingBottom="8dp"
-        android:scrollbars="none"
-        app:layout_constraintBottom_toTopOf="@id/inputBar"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/quickWifi"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="14dp"
-                android:text="Wi-Fi"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/quickFlash"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="14dp"
-                android:text="টর্চ লাইট"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/quickBattery"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="14dp"
-                android:text="ব্যাটারি ও র‍্যাম"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/quickMusic"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="14dp"
-                android:text="গান প্লে/পজ"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/quickScreenshot"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_chip_glass"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="14dp"
-                android:text="স্ক্রিনশট"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/quickTime"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_chip_glass"
-                android:fontFamily="@font/hind_siliguri"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="14dp"
-                android:text="সময় ও তারিখ"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </HorizontalScrollView>
-
-    <!-- বটম ফ্লোটিং ইনপুট বার -->
+    <!-- একমাত্র ক্লিন ফ্লোটিং ইনপুট বার -->
     <LinearLayout
         android:id="@+id/inputBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="14dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginBottom="14dp"
         android:background="@drawable/bg_input_bar"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -325,10 +186,11 @@
             android:id="@+id/btnMicInput"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="@drawable/orb_core"
+            android:background="@drawable/bg_chip_glass"
             android:contentDescription="ভয়েস ইনপুট"
             android:padding="12dp"
-            android:src="@drawable/ic_mic" />
+            android:src="@drawable/ic_mic"
+            app:tint="#E2E8F0" />
 
         <EditText
             android:id="@+id/etCommand"
@@ -337,7 +199,7 @@
             android:layout_weight="1"
             android:background="@android:color/transparent"
             android:fontFamily="@font/hind_siliguri"
-            android:hint="এখানে লিখুন বা বলুন..."
+            android:hint="বাংলা বা English-এ বলুন বা লিখুন..."
             android:imeOptions="actionSend"
             android:inputType="text"
             android:maxLines="3"
@@ -352,11 +214,11 @@
             android:id="@+id/btnSend"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="@drawable/orb_core"
-            android:backgroundTint="@color/neon_cyan"
+            android:background="@drawable/bg_send_button"
             android:contentDescription="পাঠান"
             android:padding="12dp"
-            android:src="@drawable/ic_send" />
+            android:src="@drawable/ic_send"
+            app:tint="#071326" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

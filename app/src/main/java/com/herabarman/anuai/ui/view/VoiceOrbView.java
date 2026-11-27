@@ -99,11 +99,11 @@ public class VoiceOrbView extends View {
         }
         smoothAudioLevel += (target - smoothAudioLevel) * 0.22f;
 
-        // 1. Soft ambient bioluminescent aura
-        int glowAlpha = (mode == Mode.IDLE) ? 85 : 155;
-        int c1 = Color.argb(glowAlpha, 34, 227, 255);
-        int c2 = Color.argb(glowAlpha / 2, 155, 93, 229);
-        int c3 = Color.argb(0, 5, 7, 14);
+        // 1. Refined ambient sapphire aura
+        int glowAlpha = (mode == Mode.IDLE) ? 65 : 135;
+        int c1 = Color.argb(glowAlpha, 96, 165, 250);
+        int c2 = Color.argb(glowAlpha / 2, 99, 102, 241);
+        int c3 = Color.argb(0, 7, 9, 15);
         float glowRadius = maxRadius * (0.86f + 0.14f * smoothAudioLevel);
         glowPaint.setShader(new RadialGradient(cx, cy, glowRadius,
                 new int[]{c1, c2, c3},
@@ -113,38 +113,38 @@ public class VoiceOrbView extends View {
 
         // 2. Subtle concentric orbital hairline ring
         float innerOrbRadius = maxRadius * 0.62f;
-        ringPaint.setColor(Color.argb(70, 255, 255, 255));
+        ringPaint.setColor(Color.argb(48, 255, 255, 255));
         canvas.drawCircle(cx, cy, innerOrbRadius + 8f, ringPaint);
 
-        // 3. Rotating dual-tone luminous arc
+        // 3. Smooth luminous sweep arc
         float arcRadius = innerOrbRadius + 14f;
         arcBounds.set(cx - arcRadius, cy - arcRadius, cx + arcRadius, cy + arcRadius);
         SweepGradient sweep = new SweepGradient(cx, cy,
                 new int[]{
                         Color.TRANSPARENT,
-                        Color.parseColor("#22E3FF"),
-                        Color.parseColor("#9B5DE5"),
-                        Color.parseColor("#FF5CA8"),
+                        Color.parseColor("#60A5FA"),
+                        Color.parseColor("#818CF8"),
+                        Color.parseColor("#38BDF8"),
                         Color.TRANSPARENT
                 },
                 new float[]{0f, 0.25f, 0.55f, 0.8f, 1f});
         arcPaint.setShader(sweep);
-        arcPaint.setStrokeWidth(mode == Mode.IDLE ? 3.5f : 5.5f);
+        arcPaint.setStrokeWidth(mode == Mode.IDLE ? 3f : 5f);
         canvas.save();
         canvas.rotate((float) Math.toDegrees(phase), cx, cy);
-        canvas.drawArc(arcBounds, 0f, 250f, false, arcPaint);
+        canvas.drawArc(arcBounds, 0f, 240f, false, arcPaint);
         canvas.restore();
 
-        // 4. 44-bar circular audio-reactive spectrum around the core
+        // 4. 44-bar circular audio-reactive spectrum
         float baseWaveRadius = innerOrbRadius + 22f;
-        float maxBarLen = (maxRadius - baseWaveRadius) * 0.88f;
+        float maxBarLen = (maxRadius - baseWaveRadius) * 0.86f;
         for (int i = 0; i < BAR_COUNT; i++) {
             double angle = (2.0 * Math.PI * i) / BAR_COUNT;
             float harmonic = (float) (0.5 + 0.5 * Math.sin(phase * 3.0 + i * 0.55));
             float desired = smoothAudioLevel * (0.4f + 0.6f * harmonic);
             barLevels[i] += (desired - barLevels[i]) * 0.3f;
 
-            float len = Math.max(4f, barLevels[i] * maxBarLen);
+            float len = Math.max(3.5f, barLevels[i] * maxBarLen);
             float cos = (float) Math.cos(angle);
             float sin = (float) Math.sin(angle);
 
@@ -153,12 +153,12 @@ public class VoiceOrbView extends View {
             float ex = cx + (baseWaveRadius + len) * cos;
             float ey = cy + (baseWaveRadius + len) * sin;
 
-            int barAlpha = (mode == Mode.IDLE) ? 95 : 220;
+            int barAlpha = (mode == Mode.IDLE) ? 75 : 210;
             wavePaint.setColor((i % 3 == 0)
-                    ? Color.argb(barAlpha, 34, 227, 255)
+                    ? Color.argb(barAlpha, 96, 165, 250)
                     : (i % 3 == 1)
-                    ? Color.argb(barAlpha, 155, 93, 229)
-                    : Color.argb(barAlpha, 255, 92, 168));
+                    ? Color.argb(barAlpha, 129, 140, 248)
+                    : Color.argb(barAlpha, 56, 189, 248));
             canvas.drawLine(sx, sy, ex, ey, wavePaint);
         }
 

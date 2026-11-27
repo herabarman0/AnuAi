@@ -2,12 +2,14 @@ package com.herabarman.anuai.voice.stt;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import com.herabarman.anuai.core.config.AnuSettingsPrefs;
 import java.util.ArrayList;
 
 public class OfflineSpeechEngine {
@@ -39,11 +41,7 @@ public class OfflineSpeechEngine {
             return;
         }
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context);
-        recognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        rebuildRecognizerIntent();
 
         speechRecognizer.setRecognitionListener(new RecognitionListener() {
             @Override
@@ -105,6 +103,33 @@ public class OfflineSpeechEngine {
         });
     }
 
+    public void rebuildRecognizerIntent() {
+        recognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+
+        String langMode = AnuSettingsPrefs.getLanguageMode(context);
+        if (AnuSettingsPrefs.LANG_EN.equals(langMode)) {
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-US");
+        } else if (AnuSettingsPrefs.LANG_BN.equals(langMode)) {
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-BD");
+        } else {
+            // Bilingual mode: primary Bengali + English secondary support
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+            recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-BD");
+            recognizerIntent.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"en-US"});
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ArrayList<String> supported = new ArrayList<>();
+                supported.add("bn-BD");
+                supported.add("en-US");
+                recognizerIntent.putStringArrayListExtra(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES, supported);
+            }
+        }
+    }
+
     public boolean isAvailable() {
         return SpeechRecognizer.isRecognitionAvailable(context);
     }
@@ -112,6 +137,7 @@ public class OfflineSpeechEngine {
     public void startOnce(boolean keepContinuous) {
         if (isDestroyed) return;
         this.continuousMode = keepContinuous;
+        rebuildRecognizerIntent();
         if (speechRecognizer == null) {
             initRecognizer();
         }

@@ -19,14 +19,8 @@
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:layout_gravity="center"
+        android:contentDescription="Anu Bubble"
         android:scaleType="centerCrop"
         android:src="@drawable/img_anu_orb"
         app:shapeAppearanceOverlay="@style/CircleImage" />
-
-    <ImageView
-        android:layout_width="18dp"
-        android:layout_height="18dp"
-        android:layout_gravity="center"
-        android:contentDescription="Anu Bubble"
-        android:src="@drawable/ic_mic" />
 </FrameLayout>

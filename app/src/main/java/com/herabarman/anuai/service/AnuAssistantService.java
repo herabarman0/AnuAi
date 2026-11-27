@@ -14,6 +14,7 @@ import android.os.Looper;
 import androidx.core.app.NotificationCompat;
 import com.herabarman.anuai.ai.brain.AnuBrain;
 import com.herabarman.anuai.core.bus.AnuEventBus;
+import com.herabarman.anuai.core.config.AnuSettingsPrefs;
 import com.herabarman.anuai.core.config.AppConstants;
 import com.herabarman.anuai.ui.MainActivity;
 import com.herabarman.anuai.voice.stt.OfflineSpeechEngine;
@@ -22,7 +23,7 @@ import com.herabarman.anuai.voice.wakeword.WakeWordMatcher;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class AnuAssistantService extends Service {
+public class AnuAssistantService extends Service implements AnuEventBus.Listener {
 
     public static final String ACTION_TRIGGER_LISTEN = "com.herabarman.anuai.ACTION_TRIGGER_LISTEN";
     public static volatile boolean isRunning = false;
@@ -41,13 +42,15 @@ public class AnuAssistantService extends Service {
         createNotificationChannel();
         startForegroundCompat();
 
+        AnuEventBus.register(this);
         voiceManager = new FemaleVoiceManager(this);
         anuBrain = new AnuBrain(this);
 
         speechEngine = new OfflineSpeechEngine(this, new OfflineSpeechEngine.Callback() {
             @Override
             public void onListeningStarted() {
-                AnuEventBus.postState("অণু শুনছে...", true);
+                boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(AnuAssistantService.this));
+                AnuEventBus.postState(en ? "Listening..." : "অণু শুনছে...", true);
             }
 
             @Override
@@ -74,7 +77,8 @@ public class AnuAssistantService extends Service {
         });
 
         if (speechEngine.isAvailable()) {
-            AnuEventBus.postState("অণু শুনছে...", true);
+            boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
+            AnuEventBus.postState(en ? "Listening..." : "অণু শুনছে...", true);
             speechEngine.startOnce(true);
         } else {
             AnuEventBus.postState("টাইপ করে কথা বলুন", false);
@@ -85,8 +89,9 @@ public class AnuAssistantService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_TRIGGER_LISTEN.equals(intent.getAction())) {
             awaitFollowUpCommand = true;
+            boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
             if (voiceManager != null) {
-                voiceManager.speak("হ্যাঁ বলো, আমি শুনছি।");
+                voiceManager.speak(en ? "Yes, I am listening." : "হ্যাঁ বলো, আমি শুনছি।");
             }
             if (speechEngine != null && speechEngine.isAvailable()) {
                 speechEngine.startOnce(true);
@@ -123,7 +128,8 @@ public class AnuAssistantService extends Service {
             AnuEventBus.postUserSpoke(text);
             if (match.remainingCommand.isEmpty()) {
                 awaitFollowUpCommand = true;
-                String reply = "হ্যাঁ বলো, আমি শুনছি।";
+                boolean en = AnuSettingsPrefs.shouldReplyInEnglish(this, text);
+                String reply = en ? "Yes, I am listening." : "হ্যাঁ বলো, আমি শুনছি।";
                 AnuEventBus.postAnuReplied(reply);
                 voiceManager.speak(reply);
             } else {
@@ -156,9 +162,30 @@ public class AnuAssistantService extends Service {
     }
 
     @Override
+    public void onSettingsUpdated() {
+        if (voiceManager != null) voiceManager.refreshCachedVoices();
+        if (speechEngine != null) speechEngine.rebuildRecognizerIntent();
+    }
+
+    @Override
+    public void onModelUpdated() {
+        if (anuBrain != null) {
+            aiExecutor.execute(() -> anuBrain.getLlm().init(this));
+        }
+    }
+
+    @Override public void onUserSpoke(String text) {}
+    @Override public void onAnuReplied(String text) {}
+    @Override public void onStateChanged(String statusText, boolean active) {}
+    @Override public void onSpeakingChanged(boolean speaking) {}
+    @Override public void onAudioLevelChanged(float level) {}
+    @Override public void onPartialSpeech(String partialText) {}
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
         isRunning = false;
+        AnuEventBus.unregister(this);
         AnuEventBus.postState("কথা বলতে ট্যাপ করুন", false);
         if (speechEngine != null) speechEngine.destroy();
         if (voiceManager != null) voiceManager.shutdown();

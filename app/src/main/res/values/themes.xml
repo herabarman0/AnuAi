@@ -1,7 +1,13 @@
 <resources>
     <style name="Theme.AnuAi" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/neon_cyan</item>
+        <item name="colorOnPrimary">#071326</item>
         <item name="colorSecondary">@color/neon_violet</item>
+        <item name="colorSecondaryContainer">#1E2B48</item>
+        <item name="colorOnSecondaryContainer">#DCE8FF</item>
+        <item name="colorSurface">#111622</item>
+        <item name="colorSurfaceVariant">#182032</item>
+        <item name="colorOutline">#2A354F</item>
         <item name="android:windowBackground">@color/bg_dark_bottom</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

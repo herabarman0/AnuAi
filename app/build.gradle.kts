@@ -59,7 +59,6 @@ android {
     isCoreLibraryDesugaringEnabled = true
   }
   buildFeatures {
-    aidl = true
     viewBinding = true
     buildConfig = true
   }
@@ -94,10 +93,6 @@ dependencies {
   implementation(libs.androidx.constraintlayout)
   implementation(libs.androidx.recyclerview)
   implementation(libs.androidx.core.ktx)
-
-  // Shizuku hybrid system control
-  implementation(libs.shizuku.api)
-  implementation(libs.shizuku.provider)
 
   // Offline LLM inference (MediaPipe GenAI Tasks)
   implementation(libs.mediapipe.tasks.genai)

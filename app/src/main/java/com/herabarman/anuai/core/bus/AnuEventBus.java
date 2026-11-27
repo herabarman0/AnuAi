@@ -13,6 +13,9 @@ public final class AnuEventBus {
         void onSpeakingChanged(boolean speaking);
         void onAudioLevelChanged(float level);
         void onPartialSpeech(String partialText);
+        default void onSettingsUpdated() {}
+        default void onModelUpdated() {}
+        default void onClearChatRequested() {}
     }
 
     private static final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -61,6 +64,24 @@ public final class AnuEventBus {
     public static void postPartialSpeech(String partialText) {
         mainHandler.post(() -> {
             for (Listener l : listeners) l.onPartialSpeech(partialText);
+        });
+    }
+
+    public static void postSettingsUpdated() {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onSettingsUpdated();
+        });
+    }
+
+    public static void postModelUpdated() {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onModelUpdated();
+        });
+    }
+
+    public static void postClearChatRequested() {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onClearChatRequested();
         });
     }
 }

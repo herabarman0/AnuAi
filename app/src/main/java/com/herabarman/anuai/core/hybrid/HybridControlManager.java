@@ -5,8 +5,9 @@ import android.content.Intent;
 import android.os.Build;
 import android.provider.Settings;
 import com.herabarman.anuai.automation.accessibility.AnuAccessibilityService;
-import com.herabarman.anuai.automation.shizuku.ShizukuHelper;
 import com.herabarman.anuai.automation.system.DeviceActionHelper;
+import com.herabarman.anuai.service.AnuNotificationListenerService;
+import java.util.List;
 
 public class HybridControlManager {
 
@@ -16,177 +17,315 @@ public class HybridControlManager {
         this.context = context.getApplicationContext();
     }
 
-    public String getActiveModeLabel() {
-        boolean shizuku = ShizukuHelper.isShizukuAvailable();
-        boolean acc = AnuAccessibilityService.isConnected();
-        if (shizuku && acc) return "হাইব্রিড কন্ট্রোল";
-        if (shizuku) return "Shizuku সক্রিয়";
-        if (acc) return "অ্যাক্সেসিবিলিটি সক্রিয়";
-        return "স্ট্যান্ডার্ড কন্ট্রোল";
+    public boolean isFullControlReady() {
+        return AnuAccessibilityService.isConnected();
     }
 
-    public String setWifi(boolean enable) {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("svc wifi " + (enable ? "enable" : "disable"));
-            return enable ? "ওয়াইফাই চালু করেছি।" : "ওয়াইফাই বন্ধ করেছি।";
+    public String getActiveModeLabel(boolean english) {
+        if (AnuAccessibilityService.isConnected()) {
+            return english ? "Full Voice Control Active" : "সম্পূর্ণ ভয়েস কন্ট্রোল চালু";
+        }
+        return english ? "Enable Accessibility in Settings" : "সেটিংস থেকে অ্যাক্সেসিবিলিটি চালু করুন";
+    }
+
+    public String setWifi(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            if (acc.toggleQuickSettingTile(new String[]{"wi-fi", "wifi", "wlan", "ওয়াইফাই"}, enable, true, "wi-fi")) {
+                return en ? (enable ? "Turning Wi-Fi on." : "Turning Wi-Fi off.")
+                        : (enable ? "ওয়াইফাই চালু করছি।" : "ওয়াইফাই বন্ধ করছি।");
+            }
         }
         Intent intent = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 ? new Intent(Settings.Panel.ACTION_WIFI)
                 : new Intent(Settings.ACTION_WIFI_SETTINGS);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
-        return "ওয়াইফাই সেটিংস খুলে দিয়েছি।";
+        if (acc != null) {
+            acc.toggleSwitchInOpenedSettingsDelayed("wi-fi", enable, 850);
+        }
+        return en ? "Opened Wi-Fi settings for you." : "ওয়াইফাই সেটিংস খুলে দিয়েছি।";
     }
 
-    public String setMobileData(boolean enable) {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("svc data " + (enable ? "enable" : "disable"));
-            return enable ? "মোবাইল ডাটা চালু করেছি।" : "মোবাইল ডাটা বন্ধ করেছি।";
+    public String setMobileData(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            if (acc.toggleQuickSettingTile(new String[]{"mobile data", "cellular", "data", "মোবাইল ডাটা"}, enable, true, "mobile data")) {
+                return en ? (enable ? "Turning mobile data on." : "Turning mobile data off.")
+                        : (enable ? "মোবাইল ডাটা চালু করছি।" : "মোবাইল ডাটা বন্ধ করছি।");
+            }
         }
         Intent intent = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 ? new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
                 : new Intent(Settings.ACTION_DATA_ROAMING_SETTINGS);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
-        return "ইন্টারনেট সেটিংস খুলে দিয়েছি।";
+        return en ? "Opened internet settings." : "ইন্টারনেট সেটিংস খুলে দিয়েছি।";
     }
 
-    public String setBluetooth(boolean enable) {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("cmd bluetooth_manager " + (enable ? "enable" : "disable"));
-            return enable ? "ব্লুটুথ চালু করেছি।" : "ব্লুটুথ বন্ধ করেছি।";
+    public String setBluetooth(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            if (acc.toggleQuickSettingTile(new String[]{"bluetooth", "ব্লুটুথ"}, enable, false, null)) {
+                return en ? (enable ? "Turning Bluetooth on." : "Turning Bluetooth off.")
+                        : (enable ? "ব্লুটুথ চালু করছি।" : "ব্লুটুথ বন্ধ করছি।");
+            }
         }
         Intent intent = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
-        return "ব্লুটুথ সেটিংস খুলে দিয়েছি।";
-    }
-
-    public String setBrightness(boolean up) {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            String cur = ShizukuHelper.runCommand("settings get system screen_brightness");
-            int val = 128;
-            try {
-                if (cur != null) val = Integer.parseInt(cur.trim());
-            } catch (NumberFormatException ignored) {}
-            int next = up ? Math.min(255, val + 50) : Math.max(15, val - 50);
-            ShizukuHelper.runCommand("settings put system screen_brightness_mode 0");
-            ShizukuHelper.runCommand("settings put system screen_brightness " + next);
-            return up ? "স্ক্রিনের আলো বাড়িয়েছি।" : "স্ক্রিনের আলো কমিয়েছি।";
+        if (acc != null) {
+            acc.toggleSwitchInOpenedSettingsDelayed("bluetooth", enable, 850);
         }
-        return DeviceActionHelper.adjustBrightness(context, up);
+        return en ? "Opened Bluetooth settings." : "ব্লুটুথ সেটিংস খুলে দিয়েছি।";
     }
 
-    public String clickTextOnScreen(String text) {
+    public String setHotspot(boolean enable, boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
-        if (acc != null && acc.clickByText(text)) {
-            return "'" + text + "' ক্লিক করেছি।";
+        if (acc != null) {
+            if (acc.toggleQuickSettingTile(new String[]{"hotspot", "tethering", "হটস্পট"}, enable, false, null)) {
+                return en ? (enable ? "Turning hotspot on." : "Turning hotspot off.")
+                        : (enable ? "হটস্পট চালু করছি।" : "হটস্পট বন্ধ করছি।");
+            }
         }
-        return "স্ক্রিনে '" + text + "' খুঁজে পাইনি, অথবা Accessibility চালু নেই।";
+        Intent intent = new Intent(Settings.ACTION_WIRELESS_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        return en ? "Opened hotspot settings." : "হটস্পট সেটিংস খুলে দিয়েছি।";
     }
 
-    public String typeOnScreen(String text) {
+    public String setAirplaneMode(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            if (acc.toggleQuickSettingTile(new String[]{"airplane", "flight", "বিমান"}, enable, false, null)) {
+                return en ? (enable ? "Turning airplane mode on." : "Turning airplane mode off.")
+                        : (enable ? "এয়ারপ্লেন মোড চালু করছি।" : "এয়ারপ্লেন মোড বন্ধ করছি।");
+            }
+        }
+        Intent intent = new Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        return en ? "Opened airplane mode settings." : "এয়ারপ্লেন মোড সেটিংস খুলে দিয়েছি।";
+    }
+
+    public String setDarkMode(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.toggleQuickSettingTile(new String[]{"dark theme", "dark mode", "ডার্ক"}, enable, false, null)) {
+            return en ? (enable ? "Turning dark mode on." : "Turning dark mode off.")
+                    : (enable ? "ডার্ক মোড চালু করছি।" : "ডার্ক মোড বন্ধ করছি।");
+        }
+        Intent intent = new Intent(Settings.ACTION_DISPLAY_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        return en ? "Opened display settings." : "ডিসপ্লে সেটিংস খুলে দিয়েছি।";
+    }
+
+    public String setLocation(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.toggleQuickSettingTile(new String[]{"location", "gps", "লোকেশন"}, enable, false, null)) {
+            return en ? (enable ? "Turning location on." : "Turning location off.")
+                    : (enable ? "লোকেশন চালু করছি।" : "লোকেশন বন্ধ করছি।");
+        }
+        Intent intent = new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        return en ? "Opened location settings." : "লোকেশন সেটিংস খুলে দিয়েছি।";
+    }
+
+    public String setAutoRotate(boolean enable, boolean en) {
+        if (Settings.System.canWrite(context)) {
+            Settings.System.putInt(context.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, enable ? 1 : 0);
+            return en ? (enable ? "Auto-rotate enabled." : "Auto-rotate disabled.")
+                    : (enable ? "অটো-রোটেট চালু করেছি।" : "অটো-রোটেট বন্ধ করেছি।");
+        }
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.toggleQuickSettingTile(new String[]{"auto-rotate", "rotate", "রোটেট"}, enable, false, null)) {
+            return en ? (enable ? "Toggling auto-rotate on." : "Toggling auto-rotate off.")
+                    : (enable ? "অটো-রোটেট চালু করছি।" : "অটো-রোটেট বন্ধ করছি।");
+        }
+        return en ? "Enable Accessibility or Modify System Settings first." : "অটো-রোটেটের জন্য সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String setDoNotDisturb(boolean enable, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.toggleQuickSettingTile(new String[]{"do not disturb", "dnd", "বিরক্ত"}, enable, false, null)) {
+            return en ? (enable ? "Turning Do Not Disturb on." : "Turning Do Not Disturb off.")
+                    : (enable ? "ডু নট ডিস্টার্ব চালু করছি।" : "ডু নট ডিস্টার্ব বন্ধ করছি।");
+        }
+        return en ? "Enable Accessibility in Settings to toggle Do Not Disturb." : "এর জন্য সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String setBrightness(boolean up, boolean en) {
+        return DeviceActionHelper.adjustBrightness(context, up, en);
+    }
+
+    public String clickTextOnScreen(String text, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            if (acc.clickByText(text)) {
+                return en ? "Tapped '" + text + "'." : "'" + text + "' ক্লিক করেছি।";
+            }
+            return en ? "Could not find '" + text + "' on screen." : "স্ক্রিনে '" + text + "' বাটনটি খুঁজে পাইনি।";
+        }
+        return en ? "Please turn on Accessibility in Settings to tap buttons."
+                : "বাটন ক্লিক করতে সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String typeOnScreen(String text, boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null && acc.typeTextInFocusedField(text)) {
-            return "লিখে দিয়েছি: " + text;
+            return en ? "Typed: " + text : "লিখে দিয়েছি: " + text;
         }
-        return "ইনপুট বক্সে লিখতে পারিনি। Accessibility চালু আছে কি না দেখুন।";
+        return en ? "Could not find an active text box. Ensure Accessibility is enabled."
+                : "ইনপুট বক্সে লিখতে পারিনি। সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String scroll(boolean down) {
+    public String readIncomingMessages(boolean en) {
+        List<AnuNotificationListenerService.ReplyableMessage> msgs =
+                AnuNotificationListenerService.getRecentMessages(3);
+        if (!msgs.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (AnuNotificationListenerService.ReplyableMessage m : msgs) {
+                if (en) {
+                    sb.append(m.sender).append(" said: ").append(m.text).append(". ");
+                } else {
+                    sb.append(m.sender).append(" লিখেছে: ").append(m.text).append("। ");
+                }
+            }
+            return sb.toString().trim();
+        }
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            String summary = acc.readScreenSummary();
+            if (!summary.isEmpty()) return summary;
+            return en ? "Nothing readable on screen right now." : "স্ক্রিনে কোনো লেখা পাওয়া যায়নি।";
+        }
+        return en ? "No recent messages. Turn on Notification Access or Accessibility in Settings."
+                : "নতুন কোনো মেসেজ নেই। মেসেজ পড়তে সেটিংস থেকে Notification Access চালু করুন।";
+    }
+
+    public String replyToMessage(String targetSender, String replyBody, boolean en) {
+        if (replyBody == null || replyBody.trim().isEmpty()) {
+            return en ? "What reply should I send?" : "রিপ্লাই হিসেবে কী পাঠাবো বলো?";
+        }
+
+        String notifRes = AnuNotificationListenerService.replyToNotification(context, targetSender, replyBody);
+        if (notifRes != null) {
+            return notifRes;
+        }
+
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.typeAndSendReply(replyBody)) {
+            return en ? "Sent reply: \"" + replyBody + "\"" : "রিপ্লাই পাঠিয়েছি: \"" + replyBody + "\"";
+        }
+
+        return en ? "No active message or chat box found. Enable Notification Access or Accessibility in Settings."
+                : "রিপ্লাই দেওয়ার মতো মেসেজ বা চ্যাট বক্স পাওয়া যায়নি। সেটিংস থেকে Notification Access বা Accessibility চালু করুন।";
+    }
+
+    public String scroll(boolean down, boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null) {
             acc.scrollScreen(down);
-            return down ? "নিচে স্ক্রল করেছি।" : "উপরে স্ক্রল করেছি।";
+            return en ? (down ? "Scrolled down." : "Scrolled up.")
+                    : (down ? "নিচে স্ক্রল করেছি।" : "উপরে স্ক্রল করেছি।");
         }
-        return "স্ক্রল করতে Accessibility চালু করুন।";
+        return en ? "Enable Accessibility in Settings to scroll."
+                : "স্ক্রল করতে সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String takeScreenshot() {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("input keyevent 120");
-            return "স্ক্রিনশট নিয়েছি।";
+    public String swipe(AnuAccessibilityService.SwipeDir dir, boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            acc.dispatchSwipe(dir);
+            if (en) {
+                return dir == AnuAccessibilityService.SwipeDir.LEFT ? "Swiped left." : "Swiped right.";
+            }
+            return dir == AnuAccessibilityService.SwipeDir.LEFT ? "ডানে সরিয়েছি।" : "বামে সরিয়েছি।";
         }
+        return en ? "Enable Accessibility in Settings to swipe."
+                : "সোয়াইপ করতে সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String takeScreenshot(boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null && acc.takeScreenshot()) {
-            return "স্ক্রিনশট নিয়েছি।";
+            return en ? "Screenshot captured." : "স্ক্রিনশট নিয়েছি।";
         }
-        return "স্ক্রিনশট নিতে Accessibility অথবা Shizuku চালু করুন।";
+        return en ? "Enable Accessibility in Settings to take screenshots."
+                : "স্ক্রিনশট নিতে সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String openNotifications() {
+    public String openNotifications(boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null && acc.openNotifications()) {
-            return "নোটিফিকেশন প্যানেল খুলে দিয়েছি।";
+            return en ? "Opened notification panel." : "নোটিফিকেশন প্যানেল খুলে দিয়েছি।";
         }
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("cmd statusbar expand-notifications");
-            return "নোটিফিকেশন প্যানেল খুলে দিয়েছি।";
-        }
-        return "নোটিফিকেশন খুলতে Accessibility অথবা Shizuku চালু করুন।";
+        return en ? "Enable Accessibility in Settings to open notifications."
+                : "নোটিফিকেশন খুলতে সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String openQuickSettings() {
+    public String openQuickSettings(boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null && acc.openQuickSettings()) {
-            return "কুইক সেটিংস খুলে দিয়েছি।";
+            return en ? "Opened Quick Settings." : "কুইক সেটিংস খুলে দিয়েছি।";
         }
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("cmd statusbar expand-settings");
-            return "কুইক সেটিংস খুলে দিয়েছি।";
-        }
-        return "কুইক সেটিংস খুলতে Accessibility অথবা Shizuku চালু করুন।";
+        return en ? "Enable Accessibility in Settings to open Quick Settings."
+                : "কুইক সেটিংস খুলতে সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String openRecents() {
+    public String openRecents(boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null && acc.openRecents()) {
-            return "রিসেন্ট অ্যাপ তালিকা খুলে দিয়েছি।";
+            return en ? "Opened recent apps." : "রিসেন্ট অ্যাপ তালিকা খুলে দিয়েছি।";
         }
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("input keyevent 187");
-            return "রিসেন্ট অ্যাপ তালিকা খুলে দিয়েছি।";
-        }
-        return "রিসেন্ট অ্যাপ দেখতে Accessibility অথবা Shizuku চালু করুন।";
+        return en ? "Enable Accessibility in Settings to view recent apps."
+                : "রিসেন্ট অ্যাপ দেখতে সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String lockScreen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
-            if (acc != null && acc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) {
-                return "স্ক্রিন লক করেছি।";
-            }
+    public String openPowerMenu(boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.openPowerDialog()) {
+            return en ? "Opened power menu." : "পাওয়ার মেনু খুলে দিয়েছি।";
         }
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("input keyevent 26");
-            return "স্ক্রিন লক করেছি।";
-        }
-        return "স্ক্রিন লক করতে Accessibility অথবা Shizuku চালু করুন।";
+        return en ? "Enable Accessibility in Settings to open power menu."
+                : "পাওয়ার মেনু খুলতে সেটিংস থেকে Accessibility চালু করুন।";
     }
 
-    public String goHome() {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("input keyevent 3");
-            return "হোম স্ক্রিনে ফিরে এসেছি।";
+    public String splitScreen(boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.toggleSplitScreen()) {
+            return en ? "Toggled split screen." : "স্প্লিট স্ক্রিন চালু করেছি।";
         }
+        return en ? "Enable Accessibility in Settings for split screen."
+                : "স্প্লিট স্ক্রিনের জন্য সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String lockScreen(boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.lockScreen()) {
+            return en ? "Screen locked." : "স্ক্রিন লক করেছি।";
+        }
+        return en ? "Enable Accessibility in Settings to lock screen."
+                : "স্ক্রিন লক করতে সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String goHome(boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null) {
             acc.performHome();
-            return "হোম স্ক্রিনে ফিরে এসেছি।";
+            return en ? "Returned to home screen." : "হোম স্ক্রিনে ফিরে এসেছি।";
         }
-        return DeviceActionHelper.goHomeIntent(context);
+        return DeviceActionHelper.goHomeIntent(context, en);
     }
 
-    public String goBack() {
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.runCommand("input keyevent 4");
-            return "পেছনে গিয়েছি।";
-        }
+    public String goBack(boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null) {
             acc.performBack();
-            return "পেছনে গিয়েছি।";
+            return en ? "Went back." : "পেছনে গিয়েছি।";
         }
-        return "ব্যাক করার জন্য Accessibility অথবা Shizuku চালু করুন।";
+        return en ? "Enable Accessibility in Settings to go back."
+                : "ব্যাক করার জন্য সেটিংস থেকে Accessibility চালু করুন।";
     }
 }

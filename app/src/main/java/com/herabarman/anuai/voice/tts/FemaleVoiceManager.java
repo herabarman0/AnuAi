@@ -1,112 +1,329 @@
 package com.herabarman.anuai.voice.tts;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import com.herabarman.anuai.core.bus.AnuEventBus;
+import com.herabarman.anuai.core.config.AnuSettingsPrefs;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
 
-    private final TextToSpeech tts;
+    public static class VoiceOption {
+        public final String name;
+        public final String displayLabel;
+        public final boolean isFemale;
+        public final boolean isOffline;
+
+        public VoiceOption(String name, String displayLabel, boolean isFemale, boolean isOffline) {
+            this.name = name;
+            this.displayLabel = displayLabel;
+            this.isFemale = isFemale;
+            this.isOffline = isOffline;
+        }
+    }
+
+    private static final String GOOGLE_TTS_PKG = "com.google.android.tts";
+
+    private final Context context;
+    private TextToSpeech tts;
     private boolean isReady = false;
-    private final Locale banglaLocale = new Locale("bn", "BD");
+    private boolean triedGoogleEngine = false;
+
+    private final Locale banglaBdLocale = new Locale("bn", "BD");
+    private final Locale banglaInLocale = new Locale("bn", "IN");
+
+    private Voice cachedBanglaVoice;
+    private Voice cachedEnglishVoice;
+    private boolean banglaIsVerifiedFemale = false;
+    private boolean englishIsVerifiedFemale = false;
+    private String activeLangTag = "";
 
     public FemaleVoiceManager(Context context) {
-        tts = new TextToSpeech(context.getApplicationContext(), this);
+        this.context = context.getApplicationContext();
+        initTtsEngine(isPackageInstalled(GOOGLE_TTS_PKG));
+    }
+
+    private void initTtsEngine(boolean preferGoogle) {
+        triedGoogleEngine = preferGoogle;
+        if (preferGoogle) {
+            tts = new TextToSpeech(context, this, GOOGLE_TTS_PKG);
+        } else {
+            tts = new TextToSpeech(context, this);
+        }
+    }
+
+    private boolean isPackageInstalled(String pkg) {
+        try {
+            context.getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     @Override
     public void onInit(int status) {
-        if (status == TextToSpeech.SUCCESS) {
-            isReady = true;
-            // মেয়ের কণ্ঠের জন্য মিষ্টি ও স্পষ্ট পিচ এবং স্বাভাবিক গতি
-            tts.setPitch(1.18f);
-            tts.setSpeechRate(0.96f);
-            selectBestFemaleVoice(banglaLocale);
-
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override
-                public void onStart(String utteranceId) {
-                    AnuEventBus.postSpeaking(true);
-                }
-
-                @Override
-                public void onDone(String utteranceId) {
-                    AnuEventBus.postSpeaking(false);
-                }
-
-                @Override
-                public void onError(String utteranceId) {
-                    AnuEventBus.postSpeaking(false);
-                }
-            });
+        if (status != TextToSpeech.SUCCESS) {
+            if (triedGoogleEngine) {
+                try {
+                    if (tts != null) tts.shutdown();
+                } catch (Exception ignored) {}
+                initTtsEngine(false);
+            }
+            return;
         }
+
+        isReady = true;
+        refreshCachedVoices();
+        applyVoiceForLanguage(true);
+
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override
+            public void onStart(String utteranceId) {
+                AnuEventBus.postSpeaking(true);
+            }
+
+            @Override
+            public void onDone(String utteranceId) {
+                AnuEventBus.postSpeaking(false);
+            }
+
+            @Override
+            public void onError(String utteranceId) {
+                AnuEventBus.postSpeaking(false);
+            }
+        });
     }
 
-    private void selectBestFemaleVoice(Locale preferredLocale) {
+    public synchronized void refreshCachedVoices() {
+        if (!isReady || tts == null) return;
         try {
-            int res = tts.setLanguage(preferredLocale);
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(new Locale("bn", "IN"));
-            }
-
             Set<Voice> voices = tts.getVoices();
-            if (voices != null) {
-                for (Voice v : voices) {
-                    String name = v.getName().toLowerCase(Locale.ROOT);
-                    boolean isOffline = !v.isNetworkConnectionRequired();
-                    boolean isBangla = "bn".equals(v.getLocale().getLanguage());
-                    boolean looksFemale = name.contains("female")
-                            || name.contains("f00")
-                            || name.contains("bn-bd-x-ban")
-                            || name.contains("bn-in-x-bnf")
-                            || name.contains("sfg");
+            if (voices == null || voices.isEmpty()) return;
 
-                    if (isBangla && isOffline && looksFemale) {
-                        tts.setVoice(v);
-                        return;
-                    }
-                }
-            }
+            String savedBn = AnuSettingsPrefs.getSelectedBanglaVoice(context);
+            String savedEn = AnuSettingsPrefs.getSelectedEnglishVoice(context);
+
+            VoiceSelection bnSel = pickBestVoice(voices, true, savedBn);
+            cachedBanglaVoice = bnSel.voice;
+            banglaIsVerifiedFemale = bnSel.verifiedFemale;
+
+            VoiceSelection enSel = pickBestVoice(voices, false, savedEn);
+            cachedEnglishVoice = enSel.voice;
+            englishIsVerifiedFemale = enSel.verifiedFemale;
+            activeLangTag = "";
         } catch (Exception ignored) {}
     }
 
-    private void selectEnglishFemaleVoice() {
-        try {
-            tts.setLanguage(Locale.US);
-            Set<Voice> voices = tts.getVoices();
-            if (voices != null) {
-                for (Voice v : voices) {
-                    String name = v.getName().toLowerCase(Locale.ROOT);
-                    boolean isOffline = !v.isNetworkConnectionRequired();
-                    boolean isEnglish = "en".equals(v.getLocale().getLanguage());
-                    boolean looksFemale = name.contains("female")
-                            || name.contains("sfg")
-                            || name.contains("tpf")
-                            || name.contains("iob");
+    private static class VoiceSelection {
+        final Voice voice;
+        final boolean verifiedFemale;
 
-                    if (isEnglish && isOffline && looksFemale) {
-                        tts.setVoice(v);
-                        return;
-                    }
+        VoiceSelection(Voice voice, boolean verifiedFemale) {
+            this.voice = voice;
+            this.verifiedFemale = verifiedFemale;
+        }
+    }
+
+    private VoiceSelection pickBestVoice(Set<Voice> voices, boolean wantBangla, String savedName) {
+        Voice best = null;
+        int bestScore = Integer.MIN_VALUE;
+        boolean bestFemale = false;
+
+        for (Voice v : voices) {
+            if (v == null || v.getLocale() == null) continue;
+            String lang = v.getLocale().getLanguage();
+            if (wantBangla && !"bn".equalsIgnoreCase(lang)) continue;
+            if (!wantBangla && !"en".equalsIgnoreCase(lang)) continue;
+
+            if (savedName != null && !savedName.isEmpty() && savedName.equals(v.getName())) {
+                return new VoiceSelection(v, isKnownFemaleVoice(v));
+            }
+
+            int score = scoreVoice(v, wantBangla);
+            if (score > bestScore) {
+                bestScore = score;
+                best = v;
+                bestFemale = isKnownFemaleVoice(v);
+            }
+        }
+        return new VoiceSelection(best, bestFemale);
+    }
+
+    private int scoreVoice(Voice v, boolean wantBangla) {
+        String name = v.getName().toLowerCase(Locale.ROOT);
+        int score = 0;
+
+        if (isKnownMaleVoice(v)) {
+            score -= 250;
+        }
+        if (isKnownFemaleVoice(v)) {
+            score += 150;
+        }
+        if (!v.isNetworkConnectionRequired()) {
+            score += 30;
+        }
+        if (v.getQuality() >= Voice.QUALITY_HIGH) {
+            score += 20;
+        } else if (v.getQuality() <= Voice.QUALITY_LOW) {
+            score -= 20;
+        }
+        if (wantBangla) {
+            String country = v.getLocale().getCountry();
+            if ("BD".equalsIgnoreCase(country)) score += 15;
+            if (name.contains("ban") || name.contains("bnf")) score += 40;
+        } else {
+            String country = v.getLocale().getCountry();
+            if ("IN".equalsIgnoreCase(country)) score += 12; // Natural Indian/South-Asian English tone
+            if ("US".equalsIgnoreCase(country)) score += 10;
+            if (name.contains("sfg") || name.contains("tpf") || name.contains("ena") || name.contains("iob")) {
+                score += 35;
+            }
+        }
+        if (name.contains("-local")) score += 10;
+        return score;
+    }
+
+    public static boolean isKnownFemaleVoice(Voice v) {
+        if (v == null) return false;
+        String name = v.getName().toLowerCase(Locale.ROOT);
+        if (isKnownMaleVoice(v)) return false;
+        if (name.contains("female") || name.contains("woman") || name.contains("girl") || name.contains("f00")) {
+            return true;
+        }
+        // Google TTS verified female identifiers (Bangla & English)
+        return name.contains("-ban-") || name.endsWith("-ban")
+                || name.contains("-bnf-") || name.endsWith("-bnf")
+                || name.contains("-bna-") || name.contains("-bnd-")
+                || name.contains("-sfg-") || name.contains("-tpf-")
+                || name.contains("-iob-") || name.contains("-iol-")
+                || name.contains("-ena-") || name.contains("-enc-")
+                || name.contains("-gba-") || name.contains("-gbc-");
+    }
+
+    public static boolean isKnownMaleVoice(Voice v) {
+        if (v == null) return false;
+        String name = v.getName().toLowerCase(Locale.ROOT);
+        return name.contains("#male") || name.contains("_male") || name.contains("-male")
+                || name.contains("-bar-") || name.contains("-abd-")
+                || name.contains("-bnm-") || name.contains("-ahm-")
+                || name.contains("-bnc-") || name.contains("-tpd-")
+                || name.contains("-iom-") || name.contains("-iog-")
+                || name.contains("-rjs-") || name.contains("-gbb-")
+                || name.contains("-enb-") || name.contains("-end-");
+    }
+
+    private void applyVoiceForLanguage(boolean useBangla) {
+        if (!isReady || tts == null) return;
+        String targetTag = useBangla ? "bn" : "en";
+        Voice targetVoice = useBangla ? cachedBanglaVoice : cachedEnglishVoice;
+        boolean verifiedFemale = useBangla ? banglaIsVerifiedFemale : englishIsVerifiedFemale;
+
+        // Avoid unnatural pitch distortion on already-female neural voices
+        float basePitch = AnuSettingsPrefs.getTtsPitch(context);
+        float finalPitch = verifiedFemale ? basePitch : Math.min(1.12f, basePitch + 0.06f);
+        float rate = AnuSettingsPrefs.getTtsRate(context);
+
+        tts.setPitch(finalPitch);
+        tts.setSpeechRate(rate);
+
+        if (targetTag.equals(activeLangTag)) {
+            return;
+        }
+        activeLangTag = targetTag;
+
+        try {
+            if (targetVoice != null) {
+                tts.setVoice(targetVoice);
+            } else if (useBangla) {
+                int res = tts.setLanguage(banglaBdLocale);
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(banglaInLocale);
                 }
+            } else {
+                tts.setLanguage(Locale.US);
             }
         } catch (Exception ignored) {}
     }
 
     public void speak(String text) {
-        if (!isReady || text == null || text.trim().isEmpty()) return;
+        if (!AnuSettingsPrefs.isAutoSpeakEnabled(context)) return;
+        speakForce(text);
+    }
 
-        boolean hasBangla = text.chars().anyMatch(c -> c >= 0x0980 && c <= 0x09FF);
-        if (hasBangla) {
-            selectBestFemaleVoice(banglaLocale);
-        } else {
-            selectEnglishFemaleVoice();
+    public void speakForce(String text) {
+        if (!isReady || tts == null || text == null) return;
+        String cleaned = cleanForSpeech(text);
+        if (cleaned.isEmpty()) return;
+
+        boolean hasBangla = cleaned.chars().anyMatch(c -> c >= 0x0980 && c <= 0x09FF);
+        applyVoiceForLanguage(hasBangla);
+
+        Bundle params = new Bundle();
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+        tts.speak(cleaned, TextToSpeech.QUEUE_FLUSH, params, "anu_tts_" + System.currentTimeMillis());
+    }
+
+    public List<VoiceOption> getAvailableVoices(boolean bangla) {
+        if (!isReady || tts == null) return Collections.emptyList();
+        List<VoiceOption> list = new ArrayList<>();
+        try {
+            Set<Voice> voices = tts.getVoices();
+            if (voices == null) return list;
+            for (Voice v : voices) {
+                if (v == null || v.getLocale() == null) continue;
+                String lang = v.getLocale().getLanguage();
+                if (bangla && !"bn".equalsIgnoreCase(lang)) continue;
+                if (!bangla && !"en".equalsIgnoreCase(lang)) continue;
+                if (isKnownMaleVoice(v)) continue;
+
+                boolean female = isKnownFemaleVoice(v);
+                boolean offline = !v.isNetworkConnectionRequired();
+                String shortTag = formatVoiceLabel(v, female, offline);
+                list.add(new VoiceOption(v.getName(), shortTag, female, offline));
+            }
+            list.sort((a, b) -> Boolean.compare(b.isFemale, a.isFemale));
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    private String formatVoiceLabel(Voice v, boolean female, boolean offline) {
+        String loc = v.getLocale().toLanguageTag();
+        String raw = v.getName();
+        String code = raw;
+        int idx = raw.indexOf("-x-");
+        if (idx >= 0 && idx + 3 < raw.length()) {
+            code = raw.substring(idx + 3);
         }
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "anu_tts_" + System.currentTimeMillis());
+        String tag = female ? "Female" : "Natural";
+        String net = offline ? "Offline" : "HD Network";
+        return loc + " • " + code + " (" + tag + ", " + net + ")";
+    }
+
+    public String getActiveVoiceLabel(boolean bangla) {
+        Voice v = bangla ? cachedBanglaVoice : cachedEnglishVoice;
+        if (v == null) return bangla ? "ডিফল্ট বাংলা কণ্ঠ" : "Default English Voice";
+        return formatVoiceLabel(v, isKnownFemaleVoice(v), !v.isNetworkConnectionRequired());
+    }
+
+    public static String cleanForSpeech(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw
+                .replaceAll("https?://\\S+", "")
+                .replaceAll("[●•✓✕→←↑↓★☆#_`~*]", " ")
+                .replace("—", ", ")
+                .replace("।", "। ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return cleaned;
     }
 
     public boolean isReady() {

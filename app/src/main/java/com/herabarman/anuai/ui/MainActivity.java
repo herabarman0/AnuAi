@@ -3,10 +3,8 @@ package com.herabarman.anuai.ui;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -35,10 +33,9 @@ import com.google.android.material.chip.ChipGroup;
 import com.herabarman.anuai.ai.brain.AnuBrain;
 import com.herabarman.anuai.ai.memory.SelfLearningEngine;
 import com.herabarman.anuai.automation.accessibility.AnuAccessibilityService;
-import com.herabarman.anuai.automation.shizuku.ShizukuHelper;
 import com.herabarman.anuai.core.bus.AnuEventBus;
+import com.herabarman.anuai.core.config.AnuSettingsPrefs;
 import com.herabarman.anuai.service.AnuAssistantService;
-import com.herabarman.anuai.service.FloatingOrbService;
 import com.herabarman.anuai.ui.adapter.ChatAdapter;
 import com.herabarman.anuai.ui.model.ChatMessage;
 import com.herabarman.anuai.ui.view.VoiceOrbView;
@@ -49,7 +46,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import rikka.shizuku.Shizuku;
 
 public class MainActivity extends AppCompatActivity implements AnuEventBus.Listener {
 
@@ -62,38 +58,13 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     private ChatAdapter chatAdapter;
     private RecyclerView rvChat;
 
+    private TextView tvBrandTitle;
     private TextView tvLiveBadge;
-    private TextView chipControlMode;
-    private TextView chipVoiceService;
-    private TextView chipFloatingOrb;
+    private TextView bannerEnableControl;
     private TextView tvOrbStatus;
     private VoiceOrbView voiceOrbView;
     private View orbCoreRing;
     private EditText etCommand;
-
-    private final Shizuku.OnRequestPermissionResultListener shizukuListener = (requestCode, grantResult) -> {
-        if (grantResult == PackageManager.PERMISSION_GRANTED) {
-            ShizukuHelper.bind(this);
-            Toast.makeText(this, "Shizuku কানেক্ট হয়েছে!", Toast.LENGTH_SHORT).show();
-            refreshStatusChips();
-        }
-    };
-
-    private final ActivityResultLauncher<String[]> modelPickerLauncher =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
-                if (uri != null) {
-                    Toast.makeText(this, "মডেল লোড হচ্ছে...", Toast.LENGTH_SHORT).show();
-                    executor.execute(() -> {
-                        boolean ok = brain.getLlm().importModelFromUri(this, uri);
-                        runOnUiThread(() -> {
-                            refreshStatusChips();
-                            Toast.makeText(this,
-                                    ok ? "ল্যাঙ্গুয়েজ মডেল সফলভাবে যুক্ত হয়েছে!" : "মডেল লোড করা যায়নি (.task ফাইল দিন)",
-                                    Toast.LENGTH_LONG).show();
-                        });
-                    });
-                }
-            });
 
     private final ActivityResultLauncher<Intent> speechIntentLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -113,8 +84,6 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         setContentView(R.layout.activity_main);
 
         applySafeWindowInsets();
-
-        Shizuku.addRequestPermissionResultListener(shizukuListener);
         AnuEventBus.register(this);
 
         brain = new AnuBrain(this);
@@ -122,11 +91,14 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
 
         initViews();
         initDirectSpeech();
-        refreshStatusChips();
+        refreshUiState();
         requestEssentialPermissions();
 
         if (chatList.isEmpty()) {
-            appendAnuMessage("নমস্কার! আমি অণু। কথা বলার জন্য বড় গোল অরব-এ ট্যাপ করো অথবা নাম ধরে ডাকো।");
+            boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
+            appendAnuMessage(en
+                    ? "Hello! I am Anu. Tap the glowing orb or say Anu, Anamika, or Maya to talk."
+                    : "নমস্কার! আমি অণু। কথা বলার জন্য অরব-এ ট্যাপ করো অথবা Anu, Anamika বা Maya বলে ডাকো।");
         }
     }
 
@@ -148,10 +120,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     }
 
     private void initViews() {
+        tvBrandTitle = findViewById(R.id.tvBrandTitle);
         tvLiveBadge = findViewById(R.id.tvLiveBadge);
-        chipControlMode = findViewById(R.id.chipControlMode);
-        chipVoiceService = findViewById(R.id.chipVoiceService);
-        chipFloatingOrb = findViewById(R.id.chipFloatingOrb);
+        bannerEnableControl = findViewById(R.id.bannerEnableControl);
         tvOrbStatus = findViewById(R.id.tvOrbStatus);
         voiceOrbView = findViewById(R.id.voiceOrbView);
         orbCoreRing = findViewById(R.id.orbCoreRing);
@@ -168,7 +139,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         findViewById(R.id.btnMicInput).setOnClickListener(v -> triggerImmediateListen());
         findViewById(R.id.btnSend).setOnClickListener(v -> sendTypedCommand());
         findViewById(R.id.btnTeach).setOnClickListener(v -> showTeachBottomSheet());
-        findViewById(R.id.btnPermissions).setOnClickListener(v -> showSetupBottomSheet());
+        findViewById(R.id.btnSettings).setOnClickListener(v -> openSettings());
+        bannerEnableControl.setOnClickListener(v -> openSettings());
+        tvLiveBadge.setOnClickListener(v -> openSettings());
 
         etCommand.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -177,24 +150,20 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             }
             return false;
         });
+    }
 
-        chipVoiceService.setOnClickListener(v -> toggleVoiceService());
-        chipFloatingOrb.setOnClickListener(v -> toggleFloatingOrb());
-        chipControlMode.setOnClickListener(v -> showSetupBottomSheet());
-
-        findViewById(R.id.quickWifi).setOnClickListener(v -> runCommand("Wi-Fi চালু করো"));
-        findViewById(R.id.quickFlash).setOnClickListener(v -> runCommand("ফ্ল্যাশলাইট জ্বালাও"));
-        findViewById(R.id.quickBattery).setOnClickListener(v -> runCommand("ব্যাটারি কত?"));
-        findViewById(R.id.quickMusic).setOnClickListener(v -> runCommand("গান প্লে করো"));
-        findViewById(R.id.quickScreenshot).setOnClickListener(v -> runCommand("স্ক্রিনশট নাও"));
-        findViewById(R.id.quickTime).setOnClickListener(v -> runCommand("এখন কয়টা বাজে?"));
+    private void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class));
     }
 
     private void initDirectSpeech() {
         directSpeech = new OfflineSpeechEngine(this, new OfflineSpeechEngine.Callback() {
             @Override
             public void onListeningStarted() {
-                setOrbMode(VoiceOrbView.Mode.LISTENING, "● শুনছি", "আমি শুনছি... বলো!");
+                boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(MainActivity.this));
+                setOrbMode(VoiceOrbView.Mode.LISTENING,
+                        en ? "● Listening" : "● শুনছি",
+                        en ? "I'm listening... go ahead!" : "আমি শুনছি... বলো!");
             }
 
             @Override
@@ -216,7 +185,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             public void onFinalResult(String text) {
                 orbCoreRing.setScaleX(1f);
                 orbCoreRing.setScaleY(1f);
-                setOrbMode(VoiceOrbView.Mode.IDLE, "● প্রস্তুত", "কথা বলতে ট্যাপ করুন অথবা নাম ধরে ডাকুন");
+                resetOrbToIdle();
                 handleDirectVoiceResult(text);
             }
 
@@ -224,7 +193,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             public void onError(int errorCode, boolean isFatal) {
                 orbCoreRing.setScaleX(1f);
                 orbCoreRing.setScaleY(1f);
-                setOrbMode(VoiceOrbView.Mode.IDLE, "● প্রস্তুত", "কথা বলতে ট্যাপ করুন অথবা নাম ধরে ডাকুন");
+                resetOrbToIdle();
                 if (isFatal) {
                     launchSystemSpeechDialogFallback();
                 }
@@ -251,7 +220,10 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             Intent trigger = new Intent(this, AnuAssistantService.class);
             trigger.setAction(AnuAssistantService.ACTION_TRIGGER_LISTEN);
             startService(trigger);
-            setOrbMode(VoiceOrbView.Mode.LISTENING, "● শুনছি", "বলো, আমি শুনছি...");
+            boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
+            setOrbMode(VoiceOrbView.Mode.LISTENING,
+                    en ? "● Listening" : "● শুনছি",
+                    en ? "Listening... speak now" : "বলো, আমি শুনছি...");
             return;
         }
         if (directSpeech != null && directSpeech.isAvailable()) {
@@ -263,13 +235,14 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
 
     private void launchSystemSpeechDialogFallback() {
         try {
+            boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "অণুকে কিছু বলুন...");
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, en ? "en-US" : "bn-BD");
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, en ? "Speak to Anu..." : "অণুকে কিছু বলুন...");
             speechIntentLauncher.launch(intent);
         } catch (Exception e) {
-            Toast.makeText(this, "এই ডিভাইসে ভয়েস ইনপুট পাওয়া যায়নি; নিচে টাইপ করে কথা বলুন।", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "ভয়েস ইনপুট পাওয়া যায়নি; নিচে টাইপ করে কথা বলুন।", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -282,48 +255,19 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
 
     private void runCommand(String cmd) {
         appendUserMessage(cmd);
-        setOrbMode(VoiceOrbView.Mode.THINKING, "● কাজ করছি", "অণু কাজ করছে...");
+        boolean en = AnuSettingsPrefs.shouldReplyInEnglish(this, cmd);
+        setOrbMode(VoiceOrbView.Mode.THINKING,
+                en ? "● Working" : "● কাজ করছি",
+                en ? "Working on it..." : "অণু কাজ করছে...");
         executor.execute(() -> {
             String reply = brain.processInput(cmd);
             runOnUiThread(() -> {
                 appendAnuMessage(reply);
-                setOrbMode(VoiceOrbView.Mode.IDLE, "● প্রস্তুত", "কথা বলতে ট্যাপ করুন অথবা নাম ধরে ডাকুন");
+                resetOrbToIdle();
                 localVoice.speak(reply);
-                refreshStatusChips();
+                refreshUiState();
             });
         });
-    }
-
-    private void toggleVoiceService() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestEssentialPermissions();
-            return;
-        }
-        Intent svc = new Intent(this, AnuAssistantService.class);
-        if (AnuAssistantService.isRunning) {
-            stopService(svc);
-        } else {
-            ContextCompat.startForegroundService(this, svc);
-        }
-        chipVoiceService.postDelayed(this::refreshStatusChips, 350);
-    }
-
-    private void toggleFloatingOrb() {
-        if (!Settings.canDrawOverlays(this)) {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-            Toast.makeText(this, "অন্য অ্যাপের ওপরে ভাসতে Overlay পারমিশন অন করুন", Toast.LENGTH_LONG).show();
-            return;
-        }
-        Intent svc = new Intent(this, FloatingOrbService.class);
-        if (FloatingOrbService.isRunning) {
-            stopService(svc);
-        } else {
-            startService(svc);
-        }
-        chipFloatingOrb.postDelayed(this::refreshStatusChips, 350);
     }
 
     private void showTeachBottomSheet() {
@@ -411,6 +355,10 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             Toast.makeText(this, "নতুন কাজ শিখে নিয়েছি!", Toast.LENGTH_SHORT).show();
         });
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sheet.getWindow() != null) {
+            sheet.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            sheet.getWindow().getAttributes().setBlurBehindRadius(48);
+        }
         sheet.show();
     }
 
@@ -446,99 +394,26 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         return row;
     }
 
-    private void showSetupBottomSheet() {
-        BottomSheetDialog sheet = new BottomSheetDialog(this);
-        View view = LayoutInflater.from(this).inflate(R.layout.dialog_permissions, null);
-        sheet.setContentView(view);
+    private void refreshUiState() {
+        boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
+        tvBrandTitle.setText(en ? "Anu" : "অণু");
+        etCommand.setHint(en ? "Type or speak in English / বাংলা..." : "বাংলা বা English-এ বলুন বা লিখুন...");
 
-        Button btnMic = view.findViewById(R.id.btnPermMic);
-        Button btnWrite = view.findViewById(R.id.btnPermWriteSettings);
-        Button btnShizuku = view.findViewById(R.id.btnPermShizuku);
-        Button btnAcc = view.findViewById(R.id.btnPermAccessibility);
-        Button btnOverlay = view.findViewById(R.id.btnPermOverlay);
-        Button btnLlm = view.findViewById(R.id.btnImportLlm);
-        Button btnTts = view.findViewById(R.id.btnTestFemaleVoice);
-        TextView tvSummary = view.findViewById(R.id.tvSetupSummary);
-
-        boolean micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED;
-        boolean writeOk = Settings.System.canWrite(this);
-        boolean shizukuOk = ShizukuHelper.isShizukuAvailable();
-        boolean accOk = AnuAccessibilityService.isConnected();
-        boolean overlayOk = Settings.canDrawOverlays(this);
-        boolean llmOk = brain.getLlm().isModelLoaded();
-
-        tvSummary.setText(
-                "মাইক্রোফোন: " + (micOk ? "চালু ✓" : "বন্ধ") +
-                " • ব্রাইটনেস: " + (writeOk ? "চালু ✓" : "বন্ধ") +
-                "\nShizuku: " + (shizukuOk ? "যুক্ত ✓" : "বন্ধ") +
-                " • Accessibility: " + (accOk ? "চালু ✓" : "বন্ধ") +
-                "\nOverlay: " + (overlayOk ? "চালু ✓" : "বন্ধ") +
-                " • অফলাইন মডেল: " + (llmOk ? "লোডেড ✓" : "নাই")
-        );
-
-        btnMic.setOnClickListener(v -> requestEssentialPermissions());
-
-        btnWrite.setOnClickListener(v -> {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-        });
-
-        btnShizuku.setOnClickListener(v -> {
-            if (ShizukuHelper.isShizukuAvailable()) {
-                ShizukuHelper.bind(this);
-                Toast.makeText(this, "Shizuku ইতোমধ্যে কানেক্টেড", Toast.LENGTH_SHORT).show();
-            } else if (ShizukuHelper.isShizukuRunning()) {
-                ShizukuHelper.requestPermission(101);
-            } else {
-                Toast.makeText(this, "Shizuku চালু নেই—Accessibility দিয়েই সব কাজ চলবে!", Toast.LENGTH_LONG).show();
-            }
-        });
-
-        btnAcc.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-
-        btnOverlay.setOnClickListener(v -> {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-        });
-
-        btnLlm.setOnClickListener(v -> {
-            sheet.dismiss();
-            modelPickerLauncher.launch(new String[]{"*/*"});
-        });
-
-        btnTts.setOnClickListener(v -> {
-            localVoice.speak("হ্যালো, আমি অণু! তোমার কথা শোনার জন্য প্রস্তুত আছি।");
-            Toast.makeText(this, "সুন্দর বাংলা কণ্ঠের জন্য ফোনে Google TTS-এর Bangla (BD) প্যাক রাখুন।", Toast.LENGTH_LONG).show();
-        });
-
-        sheet.show();
+        boolean accOn = AnuAccessibilityService.isConnected();
+        bannerEnableControl.setVisibility(accOn ? View.GONE : View.VISIBLE);
+        if (!accOn) {
+            bannerEnableControl.setText(en
+                    ? "Enable Accessibility in Settings for full voice control →"
+                    : "পুরো ফোন নিয়ন্ত্রণ করতে সেটিংস থেকে Accessibility চালু করুন →");
+        }
+        resetOrbToIdle();
     }
 
-    private void refreshStatusChips() {
-        chipControlMode.setText(brain.getControlManager().getActiveModeLabel());
-        boolean shizukuOrAcc = ShizukuHelper.isShizukuAvailable() || AnuAccessibilityService.isConnected();
-        chipControlMode.setBackgroundResource(shizukuOrAcc ? R.drawable.bg_chip_active : R.drawable.bg_chip_glass);
-
-        if (AnuAssistantService.isRunning) {
-            chipVoiceService.setText("ব্যাকগ্রাউন্ড: চালু");
-            chipVoiceService.setTextColor(ContextCompat.getColor(this, R.color.status_green));
-            chipVoiceService.setBackgroundResource(R.drawable.bg_chip_active);
-        } else {
-            chipVoiceService.setText("ব্যাকগ্রাউন্ড: বন্ধ");
-            chipVoiceService.setTextColor(ContextCompat.getColor(this, R.color.status_amber));
-            chipVoiceService.setBackgroundResource(R.drawable.bg_chip_glass);
-        }
-
-        if (FloatingOrbService.isRunning) {
-            chipFloatingOrb.setText("ফ্লোটিং: চালু");
-            chipFloatingOrb.setBackgroundResource(R.drawable.bg_chip_active);
-        } else {
-            chipFloatingOrb.setText("ফ্লোটিং বাবল");
-            chipFloatingOrb.setBackgroundResource(R.drawable.bg_chip_glass);
-        }
+    private void resetOrbToIdle() {
+        boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
+        setOrbMode(VoiceOrbView.Mode.IDLE,
+                en ? "● Ready" : "● প্রস্তুত",
+                en ? "Tap or say Anu / Anamika / Maya" : "ট্যাপ করুন অথবা Anu / Anamika / Maya বলে ডাকুন");
     }
 
     private void setOrbMode(VoiceOrbView.Mode mode, String badgeText, String statusText) {
@@ -566,6 +441,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         perms.add(Manifest.permission.RECORD_AUDIO);
         perms.add(Manifest.permission.CALL_PHONE);
         perms.add(Manifest.permission.READ_CONTACTS);
+        perms.add(Manifest.permission.READ_CALL_LOG);
         perms.add(Manifest.permission.CAMERA);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS);
@@ -583,10 +459,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     @Override
     protected void onResume() {
         super.onResume();
-        if (ShizukuHelper.isShizukuAvailable()) {
-            ShizukuHelper.bind(this);
-        }
-        refreshStatusChips();
+        if (localVoice != null) localVoice.refreshCachedVoices();
+        if (directSpeech != null) directSpeech.rebuildRecognizerIntent();
+        refreshUiState();
     }
 
     @Override
@@ -604,13 +479,14 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         setOrbMode(active ? VoiceOrbView.Mode.LISTENING : VoiceOrbView.Mode.IDLE,
                 active ? "● শুনছি" : "● প্রস্তুত",
                 statusText);
-        refreshStatusChips();
+        refreshUiState();
     }
 
     @Override
     public void onSpeakingChanged(boolean speaking) {
+        boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
         setOrbMode(speaking ? VoiceOrbView.Mode.SPEAKING : VoiceOrbView.Mode.IDLE,
-                speaking ? "● বলছি" : "● প্রস্তুত",
+                speaking ? (en ? "● Speaking" : "● বলছি") : (en ? "● Ready" : "● প্রস্তুত"),
                 null);
     }
 
@@ -630,11 +506,30 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     }
 
     @Override
+    public void onSettingsUpdated() {
+        if (localVoice != null) localVoice.refreshCachedVoices();
+        if (directSpeech != null) directSpeech.rebuildRecognizerIntent();
+        refreshUiState();
+    }
+
+    @Override
+    public void onModelUpdated() {
+        if (brain != null) {
+            executor.execute(() -> brain.getLlm().init(this));
+        }
+    }
+
+    @Override
+    public void onClearChatRequested() {
+        chatList.clear();
+        chatAdapter.notifyDataSetChanged();
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
         if (directSpeech != null) directSpeech.destroy();
         if (localVoice != null) localVoice.shutdown();
-        Shizuku.removeRequestPermissionResultListener(shizukuListener);
         AnuEventBus.unregister(this);
         executor.shutdown();
     }
