@@ -97,6 +97,13 @@ dependencies {
   // Offline LLM inference (MediaPipe GenAI Tasks)
   implementation(libs.mediapipe.tasks.genai)
 
+  // Real-time Eye & Hand Gesture Vision + Mouse Pointer Control (100% Offline)
+  implementation(libs.androidx.camera.core)
+  implementation(libs.androidx.camera.camera2)
+  implementation(libs.androidx.camera.lifecycle)
+  implementation(libs.androidx.lifecycle.service)
+  implementation(libs.mlkit.face.detection)
+
   // implementation(platform(libs.androidx.compose.bom))
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.androidx.activity.compose)

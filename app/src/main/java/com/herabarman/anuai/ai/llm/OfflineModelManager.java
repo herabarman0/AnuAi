@@ -63,8 +63,8 @@ public class OfflineModelManager {
                 "smollm_135m",
                 "SmolLM 135M (Mini)",
                 "~150 MB",
-                "হালকা ও দ্রুত — কম র‍্যাম ফোনের জন্য উপযোগী",
-                "Ultra-light & fast for low-RAM devices",
+                "বেসিক পরীক্ষা ও সহজ ইংরেজি (বাংলার জন্য Qwen 0.5B/1.5B নিন)",
+                "Tiny test model for basic English only (use Qwen for smart chat)",
                 "litert-community/SmolLM-135M-Instruct",
                 null
         ));

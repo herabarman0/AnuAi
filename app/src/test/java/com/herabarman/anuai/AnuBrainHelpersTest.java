@@ -41,4 +41,64 @@ public class AnuBrainHelpersTest {
             assertFalse(item.repoId.trim().isEmpty());
         }
     }
+
+    @Test
+    public void handlesHlwAndGreetingsWithoutHittingTinyModel() {
+        String bnReply = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("hlw", null, false);
+        assertTrue(bnReply != null && bnReply.contains("অণু"));
+
+        String enReply = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("hlw anu!", null, true);
+        assertTrue(enReply != null && enReply.contains("Anu"));
+
+        String banglishReply = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("kmn acho?", null, false);
+        assertTrue(banglishReply != null && banglishReply.contains("বস"));
+    }
+
+    @Test
+    public void normalizesChatShorthandAndBlocksUnrequestedCodeHallucinations() {
+        assertEquals("hello how are you",
+                com.herabarman.anuai.ai.llm.LocalLlmEngine.normalizeChatInput("hlw hw r u"));
+
+        String pythonHallucination = "```python\ndef hlw():\n    print('Hello World')\n```";
+        assertEquals(null,
+                com.herabarman.anuai.ai.llm.LocalLlmEngine.sanitizeLlmOutput(pythonHallucination, false));
+
+        String rawCodeHallucination = "def hlw(x):\n    return x + 1;";
+        assertEquals(null,
+                com.herabarman.anuai.ai.llm.LocalLlmEngine.sanitizeLlmOutput(rawCodeHallucination, false));
+
+        String cleanProse = "Anu: Hello! I am doing great today.<|im_end|>\nUser: bye";
+        assertEquals("Hello! I am doing great today.",
+                com.herabarman.anuai.ai.llm.LocalLlmEngine.sanitizeLlmOutput(cleanProse, false));
+    }
+
+    @Test
+    public void respondsWithBossMoodAndDeveloperHeraBarmanInfo() {
+        String bnHlw = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("hlw", null, false);
+        assertTrue(bnHlw != null && bnHlw.contains("বস"));
+
+        String enHlw = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("hlw", null, true);
+        assertTrue(enHlw != null && enHlw.contains("Boss"));
+
+        String devReply = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("তোমাকে কে বানিয়েছে?", null, false);
+        assertTrue(devReply != null && devReply.contains("Hera Barman") && devReply.contains("luckyhera0"));
+    }
+
+    @Test
+    public void handGestureAnalyzerDetectsSkinAndSwipes() {
+        assertTrue(com.herabarman.anuai.vision.HandGestureAnalyzer.isSkinTone(205, 150, 120));
+        assertFalse(com.herabarman.anuai.vision.HandGestureAnalyzer.isSkinTone(20, 30, 180));
+
+        com.herabarman.anuai.vision.HandGestureAnalyzer analyzer = new com.herabarman.anuai.vision.HandGestureAnalyzer();
+        analyzer.evaluateMotion(0.30f, 0.50f, 0.08f, 1000L);
+        com.herabarman.anuai.vision.HandGestureAnalyzer.GestureEvent ev =
+                analyzer.evaluateMotion(0.65f, 0.50f, 0.08f, 1250L);
+        assertEquals(com.herabarman.anuai.vision.HandGestureAnalyzer.GestureEvent.SWIPE_RIGHT, ev);
+    }
 }

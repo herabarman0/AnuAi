@@ -323,9 +323,116 @@ public class HybridControlManager {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null) {
             acc.performBack();
-            return en ? "Went back." : "পেছনে গিয়েছি।";
+            return en ? "Went back, Boss." : "পেছনে চলে এলাম, বস।";
         }
         return en ? "Enable Accessibility in Settings to go back."
                 : "ব্যাক করার জন্য সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String toggleVisionMouse(boolean enable, boolean en) {
+        if (!enable) {
+            context.stopService(new Intent(context, com.herabarman.anuai.vision.AnuVisionCursorService.class));
+            return en ? "Eye and hand mouse cursor turned off, Boss."
+                    : "চোখ ও হাতের ইশারার মাউস কার্সর বন্ধ করেছি, বস।";
+        }
+        boolean hasCam = androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (!hasCam) {
+            return en ? "Grant Camera permission in Settings to use eye and hand control, Boss."
+                    : "চোখ ও হাতের ইশারা বুঝতে সেটিংস থেকে ক্যামেরা পারমিশন দিন, বস।";
+        }
+        if (!Settings.canDrawOverlays(context)) {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + context.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return en ? "Enable Display over other apps to show the mouse pointer, Boss."
+                    : "মাউস কার্সর দেখাতে Display over other apps অনুমতি চালু করুন, বস।";
+        }
+        Intent svc = new Intent(context, com.herabarman.anuai.vision.AnuVisionCursorService.class);
+        androidx.core.content.ContextCompat.startForegroundService(context, svc);
+        return en ? "Vision Mouse cursor is live! Move your head or hand to steer, wink or pinch to click, Boss."
+                : "ভিশন মাউস চালু করে দিয়েছি, বস! মাথা বা হাত নাড়ালে মাউস চলবে, বাম চোখ টিপলে বা দুবার পলক ফেললে ক্লিক হবে!";
+    }
+
+    public String doubleTapCenter(boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            acc.doubleTapAt(dm.widthPixels * 0.5f, dm.heightPixels * 0.5f);
+            return en ? "Double tapped, Boss." : "ডাবল ক্লিক করে দিয়েছি, বস!";
+        }
+        return en ? "Enable Accessibility in Settings first." : "এর জন্য সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String longPressCenter(boolean en) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            acc.longPressAt(dm.widthPixels * 0.5f, dm.heightPixels * 0.5f);
+            return en ? "Long pressed, Boss." : "চাপ দিয়ে ধরে রেখেছি, বস!";
+        }
+        return en ? "Enable Accessibility in Settings first." : "এর জন্য সেটিংস থেকে Accessibility চালু করুন।";
+    }
+
+    public String navigateAnywhere(String destinationRaw, boolean en) {
+        if (destinationRaw == null || destinationRaw.trim().isEmpty()) {
+            return en ? "Where should I take you, Boss?" : "কোথায় নিয়ে যাবো বলো, বস?";
+        }
+        String dest = destinationRaw.trim();
+        String lower = dest.toLowerCase(java.util.Locale.ROOT);
+
+        // 1. System screens
+        String settingsAction = matchSystemSettingsAction(lower);
+        if (settingsAction != null) {
+            try {
+                Intent i = new Intent(settingsAction);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(i);
+                return en ? "Taking you to " + dest + ", Boss." : dest + "-এ নিয়ে গেলাম, বস!";
+            } catch (Exception ignored) {}
+        }
+
+        // 2. Web URLs
+        if (lower.startsWith("http://") || lower.startsWith("https://")
+                || lower.endsWith(".com") || lower.endsWith(".org") || lower.endsWith(".net")
+                || lower.endsWith(".bd") || lower.endsWith(".in")) {
+            String url = (lower.startsWith("http://") || lower.startsWith("https://")) ? dest : "https://" + dest;
+            try {
+                Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(web);
+                return en ? "Opening " + dest + ", Boss." : dest + " খুলে দিয়েছি, বস!";
+            } catch (Exception ignored) {}
+        }
+
+        // 3. Installed app launch
+        String appResult = DeviceActionHelper.openAppByName(context, dest, en);
+        if (!appResult.contains("খুঁজে পাইনি") && !appResult.contains("Could not find")) {
+            return appResult;
+        }
+
+        // 4. Button / tab / option right on the current screen
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.clickByText(dest)) {
+            return en ? "Navigated to '" + dest + "', Boss." : "'" + dest + "'-এ ঢুকে পড়েছি, বস!";
+        }
+
+        return appResult;
+    }
+
+    private String matchSystemSettingsAction(String lower) {
+        if (lower.contains("accessibility") || lower.contains("অ্যাক্সেসিবিলিটি")) return Settings.ACTION_ACCESSIBILITY_SETTINGS;
+        if (lower.contains("display") || lower.contains("ডিসপ্লে") || lower.contains("স্ক্রিন")) return Settings.ACTION_DISPLAY_SETTINGS;
+        if (lower.contains("sound") || lower.contains("সাউন্ড") || lower.contains("অডিও")) return Settings.ACTION_SOUND_SETTINGS;
+        if (lower.contains("battery") || lower.contains("ব্যাটারি")) return Intent.ACTION_POWER_USAGE_SUMMARY;
+        if (lower.contains("storage") || lower.contains("স্টোরেজ")) return Settings.ACTION_INTERNAL_STORAGE_SETTINGS;
+        if (lower.contains("security") || lower.contains("সিকিউরিটি") || lower.contains("লক")) return Settings.ACTION_SECURITY_SETTINGS;
+        if (lower.contains("language") || lower.contains("ভাষা")) return Settings.ACTION_LOCALE_SETTINGS;
+        if (lower.contains("apps") || lower.contains("অ্যাপস")) return Settings.ACTION_APPLICATION_SETTINGS;
+        if (lower.contains("developer") || lower.contains("ডেভেলপার")) return Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS;
+        if (lower.contains("date") || lower.contains("তারিখ") || lower.contains("সময়")) return Settings.ACTION_DATE_SETTINGS;
+        if (lower.contains("setting") || lower.contains("সেটিংস")) return Settings.ACTION_SETTINGS;
+        return null;
     }
 }

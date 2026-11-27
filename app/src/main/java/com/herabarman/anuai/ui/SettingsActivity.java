@@ -57,6 +57,10 @@ public class SettingsActivity extends AppCompatActivity {
     private MaterialSwitch switchAutoSpeak;
     private MaterialSwitch switchBackgroundVoice;
     private MaterialSwitch switchFloatingOrb;
+    private MaterialSwitch switchBossMood;
+    private MaterialSwitch switchVisionMouse;
+    private MaterialSwitch switchEyeGesture;
+    private MaterialSwitch switchHandGesture;
     private Slider sliderPitch;
     private Slider sliderRate;
     private TextView tvPitchLabel;
@@ -128,6 +132,10 @@ public class SettingsActivity extends AppCompatActivity {
         switchAutoSpeak = findViewById(R.id.switchAutoSpeak);
         switchBackgroundVoice = findViewById(R.id.switchBackgroundVoice);
         switchFloatingOrb = findViewById(R.id.switchFloatingOrb);
+        switchBossMood = findViewById(R.id.switchBossMood);
+        switchVisionMouse = findViewById(R.id.switchVisionMouse);
+        switchEyeGesture = findViewById(R.id.switchEyeGesture);
+        switchHandGesture = findViewById(R.id.switchHandGesture);
         sliderPitch = findViewById(R.id.sliderPitch);
         sliderRate = findViewById(R.id.sliderRate);
         tvPitchLabel = findViewById(R.id.tvPitchLabel);
@@ -243,6 +251,62 @@ public class SettingsActivity extends AppCompatActivity {
                 stopService(svc);
             }
             btn.postDelayed(this::refreshAllStatus, 350);
+        });
+
+        switchBossMood.setOnCheckedChangeListener((btn, checked) -> {
+            if (suppressListeners) return;
+            AnuSettingsPrefs.setRomanticBossMode(this, checked);
+            AnuEventBus.postSettingsUpdated();
+        });
+
+        switchVisionMouse.setOnCheckedChangeListener((btn, checked) -> {
+            if (suppressListeners) return;
+            if (checked) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    suppressListeners = true;
+                    btn.setChecked(false);
+                    suppressListeners = false;
+                    requestRuntimePermissions();
+                    Toast.makeText(this, "চোখ ও হাতের ইশারা বুঝতে Camera পারমিশন দিন", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (!Settings.canDrawOverlays(this)) {
+                    suppressListeners = true;
+                    btn.setChecked(false);
+                    suppressListeners = false;
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                    Toast.makeText(this, "মাউস কার্সর দেখাতে Display over other apps চালু করুন", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (!AnuAccessibilityService.isConnected()) {
+                    Toast.makeText(this, "ক্লিক ও স্ক্রল কাজ করতে Accessibility চালু রাখুন", Toast.LENGTH_LONG).show();
+                }
+                ContextCompat.startForegroundService(this,
+                        new Intent(this, com.herabarman.anuai.vision.AnuVisionCursorService.class));
+            } else {
+                stopService(new Intent(this, com.herabarman.anuai.vision.AnuVisionCursorService.class));
+            }
+            btn.postDelayed(this::refreshAllStatus, 400);
+        });
+
+        switchEyeGesture.setOnCheckedChangeListener((btn, checked) -> {
+            if (suppressListeners) return;
+            AnuSettingsPrefs.setEyeGestureEnabled(this, checked);
+        });
+
+        switchHandGesture.setOnCheckedChangeListener((btn, checked) -> {
+            if (suppressListeners) return;
+            AnuSettingsPrefs.setHandGestureEnabled(this, checked);
+        });
+
+        findViewById(R.id.btnDeveloperContact).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.facebook.com/luckyhera0")));
+            } catch (Exception e) {
+                Toast.makeText(this, "https://www.facebook.com/luckyhera0", Toast.LENGTH_LONG).show();
+            }
         });
 
         findViewById(R.id.rowPermAccessibility).setOnClickListener(v ->
@@ -488,6 +552,10 @@ public class SettingsActivity extends AppCompatActivity {
         switchAutoSpeak.setChecked(AnuSettingsPrefs.isAutoSpeakEnabled(this));
         switchBackgroundVoice.setChecked(AnuAssistantService.isRunning);
         switchFloatingOrb.setChecked(FloatingOrbService.isRunning);
+        switchBossMood.setChecked(AnuSettingsPrefs.isRomanticBossMode(this));
+        switchVisionMouse.setChecked(com.herabarman.anuai.vision.AnuVisionCursorService.isRunning);
+        switchEyeGesture.setChecked(AnuSettingsPrefs.isEyeGestureEnabled(this));
+        switchHandGesture.setChecked(AnuSettingsPrefs.isHandGestureEnabled(this));
 
         float pitch = AnuSettingsPrefs.getTtsPitch(this);
         float rate = AnuSettingsPrefs.getTtsRate(this);

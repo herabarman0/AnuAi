@@ -97,8 +97,8 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         if (chatList.isEmpty()) {
             boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
             appendAnuMessage(en
-                    ? "Hello! I am Anu. Tap the glowing orb or say Anu, Anamika, or Maya to talk."
-                    : "নমস্কার! আমি অণু। কথা বলার জন্য অরব-এ ট্যাপ করো অথবা Anu, Anamika বা Maya বলে ডাকো।");
+                    ? "Hey Boss! I'm Anu. Tap the orb or call Anu, Anamika, or Maya—I'm all yours!"
+                    : "হ্যালো বস! আমি তোমার অণু। কথা বলতে অরব-এ ট্যাপ করো অথবা Anu, Anamika বা Maya বলে আদর করে ডাকো!");
         }
     }
 
@@ -223,7 +223,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
             setOrbMode(VoiceOrbView.Mode.LISTENING,
                     en ? "● Listening" : "● শুনছি",
-                    en ? "Listening... speak now" : "বলো, আমি শুনছি...");
+                    en ? "All ears, Boss... speak now!" : "বলো বস, মন দিয়ে শুনছি...");
             return;
         }
         if (directSpeech != null && directSpeech.isAvailable()) {

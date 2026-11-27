@@ -13,6 +13,9 @@ public final class AnuSettingsPrefs {
     private static final String KEY_VOICE_EN = "tts_voice_en";
     private static final String KEY_AUTO_SPEAK = "auto_speak";
     private static final String KEY_ACTIVE_MODEL_NAME = "active_model_name";
+    private static final String KEY_ROMANTIC_BOSS_MODE = "romantic_boss_mode";
+    private static final String KEY_EYE_GESTURE_ENABLED = "eye_gesture_enabled";
+    private static final String KEY_HAND_GESTURE_ENABLED = "hand_gesture_enabled";
 
     public static final String LANG_AUTO = "auto";
     public static final String LANG_BN = "bn";
@@ -83,6 +86,30 @@ public final class AnuSettingsPrefs {
 
     public static void setAutoSpeakEnabled(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_AUTO_SPEAK, enabled).apply();
+    }
+
+    public static boolean isRomanticBossMode(Context context) {
+        return prefs(context).getBoolean(KEY_ROMANTIC_BOSS_MODE, true);
+    }
+
+    public static void setRomanticBossMode(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_ROMANTIC_BOSS_MODE, enabled).apply();
+    }
+
+    public static boolean isEyeGestureEnabled(Context context) {
+        return prefs(context).getBoolean(KEY_EYE_GESTURE_ENABLED, true);
+    }
+
+    public static void setEyeGestureEnabled(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_EYE_GESTURE_ENABLED, enabled).apply();
+    }
+
+    public static boolean isHandGestureEnabled(Context context) {
+        return prefs(context).getBoolean(KEY_HAND_GESTURE_ENABLED, true);
+    }
+
+    public static void setHandGestureEnabled(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_HAND_GESTURE_ENABLED, enabled).apply();
     }
 
     public static boolean shouldReplyInEnglish(Context context, String userInput) {

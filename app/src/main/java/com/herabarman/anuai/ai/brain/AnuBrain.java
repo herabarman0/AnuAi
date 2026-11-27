@@ -33,12 +33,36 @@ public class AnuBrain {
     public String processInput(String input) {
         boolean en = AnuSettingsPrefs.shouldReplyInEnglish(context, input);
         if (input == null || input.trim().isEmpty()) {
-            return en ? "Yes, I am listening." : "হ্যাঁ বলো, আমি শুনছি।";
+            return en ? "Yes Boss, I'm listening!" : "হ্যাঁ বস, বলো—আমি শুনছি!";
         }
 
         String trimmed = input.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);
         String reply;
+
+        // ০.১ চোখ ও হাতের ইশারায় মাউস কার্সর নিয়ন্ত্রণ
+        if (lower.contains("মাউস") || lower.contains("কার্সর") || lower.contains("চোখের ইশারা")
+                || lower.contains("চোখের কন্ট্রোল") || lower.contains("হাতের ইশারা") || lower.contains("হাতের কন্ট্রোল")
+                || lower.contains("mouse") || lower.contains("cursor") || lower.contains("eye control")
+                || lower.contains("hand control") || lower.contains("hand gesture") || lower.contains("vision control")) {
+            boolean off = lower.contains("off") || lower.contains("disable") || lower.contains("stop")
+                    || lower.contains("বন্ধ") || lower.contains("অফ");
+            reply = controlManager.toggleVisionMouse(!off, en);
+            memory.logInteraction(trimmed, reply);
+            return reply;
+        }
+
+        if (lower.contains("double click") || lower.contains("double tap") || lower.contains("ডাবল ক্লিক") || lower.contains("ডাবল ট্যাপ")) {
+            reply = controlManager.doubleTapCenter(en);
+            memory.logInteraction(trimmed, reply);
+            return reply;
+        }
+
+        if (lower.contains("long press") || lower.contains("hold") || lower.contains("লং প্রেস") || lower.contains("চাপ দিয়ে ধরো")) {
+            reply = controlManager.longPressCenter(en);
+            memory.logInteraction(trimmed, reply);
+            return reply;
+        }
 
         // ০. ভয়েস দিয়ে ভাষা পরিবর্তন (বাংলা <-> English)
         if (lower.contains("speak in english") || lower.contains("switch to english") || lower.contains("ইংরেজিতে কথা বলো")) {
@@ -379,13 +403,19 @@ public class AnuBrain {
             return reply;
         }
 
-        // ১১. বাটন / টেক্সট ক্লিক করা
+        // ১১. বাটন / টেক্সট / অর্ডিনাল আইটেম ক্লিক করা
         if (lower.contains("ক্লিক") || lower.contains("click") || lower.contains("চাপ দাও")
-                || lower.contains("ট্যাপ") || lower.startsWith("tap ") || lower.startsWith("press ")) {
+                || lower.contains("ট্যাপ") || lower.contains("সিলেক্ট") || lower.startsWith("tap ")
+                || lower.startsWith("press ") || lower.startsWith("select ")
+                || lower.contains("প্রথমটা") || lower.contains("দ্বিতীয়টা") || lower.contains("দ্বিতীয়টা")
+                || lower.contains("তৃতীয়টা") || lower.contains("তৃতীয়টা")) {
             String target = trimmed.replaceAll(
-                    "(?i)(বাটনে|বাটন|লেখায়|লেখা|ক্লিক করো|ক্লিক|click|চাপ দাও|ট্যাপ করো|ট্যাপ|tap|press|button)",
+                    "(?i)(বাটনে|বাটন|লেখায়|লেখা|অপশনে|অপশন|আইটেম|ক্লিক করো|ক্লিক|click|চাপ দাও|ট্যাপ করো|ট্যাপ|সিলেক্ট করো|সিলেক্ট|tap|press|select|button|টা)",
                     "").trim();
-            reply = controlManager.clickTextOnScreen(target, en);
+            if (target.isEmpty() && lower.contains("প্রথম")) target = "প্রথম";
+            if (target.isEmpty() && (lower.contains("দ্বিতীয়") || lower.contains("দ্বিতীয়"))) target = "দ্বিতীয়";
+            if (target.isEmpty() && (lower.contains("তৃতীয়") || lower.contains("তৃতীয়"))) target = "তৃতীয়";
+            reply = addBossFlavor(controlManager.clickTextOnScreen(target, en), en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
@@ -420,25 +450,27 @@ public class AnuBrain {
             return reply;
         }
 
-        // ১৪. অ্যাপ খোলা
-        if (lower.startsWith("open ") || lower.startsWith("launch ") || lower.contains("খোলো") || lower.contains("ওপেন")) {
-            String appName = trimmed.replaceAll("(?i)(open|launch|খোলো|ওপেন করো|ওপেন)", "").trim();
-            reply = DeviceActionHelper.openAppByName(context, appName, en);
+        // ১৪. যেকোনো জায়গায় যাওয়া / অ্যাপ বা পেজ খোলা ("যেখানে যেতে বলবো সেখানেই যাবে")
+        if (lower.startsWith("open ") || lower.startsWith("launch ") || lower.startsWith("go to ")
+                || lower.startsWith("navigate to ") || lower.contains("খোলো") || lower.contains("ওপেন")
+                || lower.contains("এ যাও") || lower.contains("তে যাও") || lower.contains("-এ যাও")
+                || lower.contains("ভেতরে যাও") || lower.contains("ঢোকো") || lower.endsWith(" যাও")) {
+            String dest = trimmed.replaceAll(
+                    "(?i)(\\bnavigate to\\b|\\bgo to\\b|\\bopen\\b|\\blaunch\\b|খোলো|ওপেন করো|ওপেন|ভেতরে যাও|-এ যাও|এ যাও|তে যাও|যাও|ঢোকো)",
+                    "").trim();
+            if (dest.endsWith(" এ") || dest.endsWith(" তে")) {
+                dest = dest.substring(0, dest.length() - 2).trim();
+            } else if (dest.endsWith("-এ")) {
+                dest = dest.substring(0, dest.length() - 2).trim();
+            }
+            reply = addBossFlavor(controlManager.navigateAnywhere(dest, en), en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
 
         if (lower.startsWith("type ") || lower.startsWith("লেখো ")) {
             String text = trimmed.replaceFirst("(?i)(type|লেখো)", "").trim();
-            reply = controlManager.typeOnScreen(text, en);
-            memory.logInteraction(trimmed, reply);
-            return reply;
-        }
-
-        if (lower.contains("কেমন আছো") || lower.contains("কেমন আছেন") || lower.contains("how are you")) {
-            reply = en
-                    ? "I'm doing wonderful! How are you? Tell me what you'd like me to do."
-                    : "আমি খুব ভালো আছি! তুমি কেমন আছো? বলো আজ কী কাজ করবো?";
+            reply = addBossFlavor(controlManager.typeOnScreen(text, en), en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
@@ -447,6 +479,15 @@ public class AnuBrain {
         reply = llm.chat(trimmed, memory.getRecentMemories(10), en);
         memory.logInteraction(trimmed, reply);
         return reply;
+    }
+
+    private String addBossFlavor(String baseReply, boolean en) {
+        if (baseReply == null || !AnuSettingsPrefs.isRomanticBossMode(context)) return baseReply;
+        String lower = baseReply.toLowerCase(Locale.ROOT);
+        if (lower.contains("বস") || lower.contains("boss") || lower.contains("accessibility") || lower.contains("permission")) {
+            return baseReply;
+        }
+        return en ? "Right away, Boss! " + baseReply : "যে আদেশ বস! " + baseReply;
     }
 
     private String inferScriptFromSentence(String sentence) {

@@ -44,6 +44,18 @@ public class AnuAccessibilityService extends AccessibilityService {
         BUTTON_ALIASES.put("বন্ধ", new String[]{"close", "dismiss", "বন্ধ করুন"});
         BUTTON_ALIASES.put("ডিলিট", new String[]{"delete", "remove", "মুছুন"});
         BUTTON_ALIASES.put("ডান", new String[]{"done", "finish", "সম্পন্ন"});
+        BUTTON_ALIASES.put("সেটিংস", new String[]{"settings", "setting", "সেটিংস"});
+        BUTTON_ALIASES.put("প্রোফাইল", new String[]{"profile", "account", "প্রোফাইল"});
+        BUTTON_ALIASES.put("হোম", new String[]{"home", "হোম"});
+        BUTTON_ALIASES.put("চ্যাট", new String[]{"chats", "chat", "messages", "চ্যাট"});
+        BUTTON_ALIASES.put("রিলস", new String[]{"reels", "shorts", "রিলস"});
+        BUTTON_ALIASES.put("শর্টস", new String[]{"shorts", "reels", "শর্টস"});
+        BUTTON_ALIASES.put("ভিডিও", new String[]{"videos", "video", "watch", "ভিডিও"});
+        BUTTON_ALIASES.put("মেনু", new String[]{"menu", "more options", "more", "মেনু"});
+        BUTTON_ALIASES.put("ডাউনলোড", new String[]{"download", "ডাউনলোড"});
+        BUTTON_ALIASES.put("হ্যাঁ", new String[]{"yes", "confirm", "continue", "হ্যাঁ"});
+        BUTTON_ALIASES.put("না", new String[]{"no", "deny", "decline", "না"});
+        BUTTON_ALIASES.put("সাবমিট", new String[]{"submit", "send", "জমা দিন"});
     }
 
     public static AnuAccessibilityService getInstance() {
@@ -282,10 +294,21 @@ public class AnuAccessibilityService extends AccessibilityService {
         return null;
     }
 
-    // স্মার্ট ক্লিক: text + contentDescription + বাংলা/ইংরেজি অ্যালিয়াস ম্যাচিং
+    // স্মার্ট ক্লিক: text + contentDescription + বাংলা/ইংরেজি অ্যালিয়াস + প্রথম/দ্বিতীয় আইটেম ম্যাচিং
     public boolean clickByText(String targetText) {
         if (targetText == null || targetText.trim().isEmpty()) return false;
         String query = targetText.toLowerCase(Locale.ROOT).trim();
+
+        if (query.contains("প্রথম") || query.equals("first") || query.equals("1st")) {
+            return clickNthClickableItem(1);
+        }
+        if (query.contains("দ্বিতীয়") || query.contains("দ্বিতীয়") || query.equals("second") || query.equals("2nd")) {
+            return clickNthClickableItem(2);
+        }
+        if (query.contains("তৃতীয়") || query.contains("তৃতীয়") || query.equals("third") || query.equals("3rd")) {
+            return clickNthClickableItem(3);
+        }
+
         List<String> candidates = new ArrayList<>();
         candidates.add(query);
         for (Map.Entry<String, String[]> entry : BUTTON_ALIASES.entrySet()) {
@@ -468,6 +491,61 @@ public class AnuAccessibilityService extends AccessibilityService {
         GestureDescription.Builder builder = new GestureDescription.Builder();
         builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 320));
         return dispatchGesture(builder.build(), null, null);
+    }
+
+    public boolean tapAt(float x, float y) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float cx = Math.max(4f, Math.min(dm.widthPixels - 4f, x));
+        float cy = Math.max(4f, Math.min(dm.heightPixels - 4f, y));
+        Path path = new Path();
+        path.moveTo(cx, cy);
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 60));
+        return dispatchGesture(builder.build(), null, null);
+    }
+
+    public boolean doubleTapAt(float x, float y) {
+        if (!tapAt(x, y)) return false;
+        handler.postDelayed(() -> tapAt(x, y), 120);
+        return true;
+    }
+
+    public boolean longPressAt(float x, float y) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float cx = Math.max(4f, Math.min(dm.widthPixels - 4f, x));
+        float cy = Math.max(4f, Math.min(dm.heightPixels - 4f, y));
+        Path path = new Path();
+        path.moveTo(cx, cy);
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 650));
+        return dispatchGesture(builder.build(), null, null);
+    }
+
+    public boolean clickNthClickableItem(int oneBasedIndex) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        List<AccessibilityNodeInfo> items = new ArrayList<>();
+        collectMeaningfulClickables(root, items);
+        int idx = oneBasedIndex - 1;
+        if (idx >= 0 && idx < items.size()) {
+            return items.get(idx).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
+        return false;
+    }
+
+    private void collectMeaningfulClickables(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
+        if (node == null || !node.isVisibleToUser() || out.size() >= 15) return;
+        if (node.isClickable() && !node.isEditable()) {
+            CharSequence t = node.getText();
+            CharSequence d = node.getContentDescription();
+            if ((t != null && t.length() > 0) || (d != null && d.length() > 0) || node.getChildCount() > 0) {
+                out.add(node);
+                return;
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            collectMeaningfulClickables(node.getChild(i), out);
+        }
     }
 
     private AccessibilityNodeInfo findScrollableNode(AccessibilityNodeInfo node) {

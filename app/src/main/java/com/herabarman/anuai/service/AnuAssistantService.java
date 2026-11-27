@@ -91,7 +91,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
             awaitFollowUpCommand = true;
             boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
             if (voiceManager != null) {
-                voiceManager.speak(en ? "Yes, I am listening." : "হ্যাঁ বলো, আমি শুনছি।");
+                voiceManager.speak(en ? "Yes Boss, I'm all ears!" : "হ্যাঁ বস, হুকুম করো—আমি শুনছি!");
             }
             if (speechEngine != null && speechEngine.isAvailable()) {
                 speechEngine.startOnce(true);
@@ -129,7 +129,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
             if (match.remainingCommand.isEmpty()) {
                 awaitFollowUpCommand = true;
                 boolean en = AnuSettingsPrefs.shouldReplyInEnglish(this, text);
-                String reply = en ? "Yes, I am listening." : "হ্যাঁ বলো, আমি শুনছি।";
+                String reply = en ? "Yes Boss, I'm listening!" : "হ্যাঁ বস, বলো—তোমার জন্যই অপেক্ষা করছিলাম!";
                 AnuEventBus.postAnuReplied(reply);
                 voiceManager.speak(reply);
             } else {

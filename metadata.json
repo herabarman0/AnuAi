@@ -1,6 +1,6 @@
 {
   "name": "Anu",
-  "description": "Offline personal female voice assistant for Android with Shizuku and Accessibility hybrid device control, self-learning SQLite memory, audio-reactive orb, floating bubble, and local MediaPipe LLM support.",
+  "description": "Offline personal female voice & vision assistant by Hera Barman for Android with full Accessibility device control, eye-gaze & hand-gesture mouse pointer, self-learning memory, and local MediaPipe LLM.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

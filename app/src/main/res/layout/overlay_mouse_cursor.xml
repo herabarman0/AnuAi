@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="top|start"
+    android:orientation="horizontal">
+
+    <FrameLayout
+        android:layout_width="36dp"
+        android:layout_height="36dp">
+
+        <View
+            android:id="@+id/cursorGlow"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="top|start"
+            android:alpha="0.82"
+            android:background="@drawable/orb_glow" />
+
+        <ImageView
+            android:id="@+id/cursorArrow"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="top|start"
+            android:contentDescription="Mouse Cursor"
+            android:src="@drawable/ic_mouse_cursor" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/tvCursorHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="2dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_chip_glass"
+        android:fontFamily="@font/hind_siliguri"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:text="মাউস প্রস্তুত"
+        android:textColor="@color/text_primary"
+        android:textSize="10sp" />
+</LinearLayout>
