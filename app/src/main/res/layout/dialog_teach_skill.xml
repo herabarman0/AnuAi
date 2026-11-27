@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_sheet_surface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="28dp">
+
+        <View
+            android:layout_width="40dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_chip_glass" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/hind_siliguri"
+            android:text="অটোমেশন ও মেমোরি"
+            android:textColor="@color/text_primary"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="@font/hind_siliguri"
+            android:text="যেকোনো কথায় অ্যাকশন সেট করুন—অথবা সরাসরি মুখে বলুন 'মনে রাখো...'"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etTriggerPhrase"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_chip_glass"
+            android:fontFamily="@font/hind_siliguri"
+            android:hint="ট্রিগার কথা (যেমন: বাড়ি যাচ্ছি)"
+            android:minHeight="48dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="@font/hind_siliguri"
+            android:text="কাজের অ্যাকশন বেছে নিন"
+            android:textColor="@color/neon_cyan"
+            android:textSize="12sp" />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/chipGroupActions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            app:chipSpacingHorizontal="6dp"
+            app:chipSpacingVertical="4dp">
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActWifiOff"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="WIFI_OFF"
+                android:text="Wi-Fi বন্ধ" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActWifiOn"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="WIFI_ON"
+                android:text="Wi-Fi চালু" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActDataOn"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="DATA_ON"
+                android:text="ডাটা চালু" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActDataOff"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="DATA_OFF"
+                android:text="ডাটা বন্ধ" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActBtOn"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="BT_ON"
+                android:text="ব্লুটুথ চালু" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActFlashOn"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="FLASH_ON"
+                android:text="টর্চ জ্বালাও" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActFlashOff"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="FLASH_OFF"
+                android:text="টর্চ বন্ধ" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActMute"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="MUTE"
+                android:text="সাউন্ড মিউট" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipActHome"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="HOME"
+                android:text="হোম স্ক্রিন" />
+        </com.google.android.material.chip.ChipGroup>
+
+        <EditText
+            android:id="@+id/etActionScript"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_chip_glass"
+            android:fontFamily="@font/plus_jakarta_sans"
+            android:hint="অ্যাকশন কোড (অটো তৈরি হবে)"
+            android:minHeight="48dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etReplyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_chip_glass"
+            android:fontFamily="@font/hind_siliguri"
+            android:hint="উত্তরে কী বলবে (যেমন: ঠিক আছে, বাড়ি যাওয়ার মোড চালু করলাম)"
+            android:minHeight="48dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSaveSkill"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="12dp"
+            android:fontFamily="@font/hind_siliguri"
+            android:text="সেভ করুন"
+            android:textStyle="bold"
+            app:cornerRadius="16dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:fontFamily="@font/hind_siliguri"
+            android:text="সংরক্ষিত স্কিল ও মেমোরি"
+            android:textColor="@color/neon_violet"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/containerMemories"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Anu</string>
+    <string name="accessibility_service_description">Anu এই অ্যাক্সেসিবিলিটি সার্ভিস ব্যবহার করে Shizuku ছাড়াও স্ক্রিনের বাটন ক্লিক, টেক্সট লেখা, স্ক্রল, স্ক্রিনশট, হোম ও ব্যাক কাজগুলো করতে পারে।</string>
+</resources>

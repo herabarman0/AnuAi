@@ -1,0 +1,2739 @@
+# অফলাইন পারসোনাল এআই ডেভেলপমেন্ট।
+
+---
+
+## You
+
+AnuAi
+com.herabarman.anuai
+Android 8
+Android 16
+Java
+
+আমি এই আপ্স টা বানাতে চাই একটা পারসোনাল ai যে আমার কথা শুনে ফোনের প্রত্যেকটা কাজ করতে পারবে আমার সাথে কথা বলতে পারবে নিজে থেকে শিখবে আর সম্পুর্ণ টা অফলাইনে
+প্লে স্টোরে না পারসোনাল তাই যেভাবে ভালো হবে সেভাবে করে দিবে পারলে Shizukuব্যবহার করবে  Shizuku এপ ছাড়া আমি যেভাবেই বলি ও সেভাবেই কাজ করবে
+ফোল্ডার গুলো গুছানো থাকবে যাতে ভবিষ্যতে খুব সহজে এপডেট করতে পারি আর মেয়ের কণ্ঠে কথা বলবে anu, Anamika, maya এই নামে ডাকলে সারা দিবে
+
+---
+
+## AI Studio
+
+আপনার চাহিদা অনুযায়ী **AnuAi (`com.herabarman.anuai`)** অ্যাপের জন্য **Android 8 (API 26) থেকে Android 16 (API 36)** পর্যন্ত সাপোর্টেড, **Java** ভাষায় লেখা সম্পূর্ণ **অফলাইন, হাইব্রিড (Shizuku + Shizuku ছাড়া)** এবং **নিজে থেকে শেখার ক্ষমতাসম্পন্ন** একটি পূর্ণাঙ্গ মডুলার প্রজেক্ট আর্কিটেকচার ও কোড নিচে সাজিয়ে দিলাম।
+
+যেহেতু এটি আপনার পারসোনাল অ্যাপ (Play Store-এর জন্য নয়), তাই এতে কোনো রেস্ট্রিকশন ছাড়াই `AccessibilityService`, `Shizuku`, `Overlay`, `Query All Packages` এবং ব্যাকগ্রাউন্ড ভয়েস সার্ভিস ব্যবহার করা হয়েছে।
+
+---
+
+### ১. গোছানো ফোল্ডার স্ট্রাকচার (Modular Architecture)
+ভবিষ্যতে নতুন ফিচার যোগ করা বা আপডেট করার জন্য প্রতিটা কাজ আলাদা প্যাকেজে ভাগ করা হয়েছে:
+
+```text
+app/src/main/
+├── aidl/com/herabarman/anuai/
+│   └── IAnuShellService.aidl          # Shizuku হাই-পাওয়ার কমান্ড ইন্টারফেস
+├── java/com/herabarman/anuai/
+│   ├── app/
+│   │   └── AnuApplication.java        # অ্যাপের গ্লোবাল ইনিশিয়ালাইজার
+│   ├── core/
+│   │   ├── config/
+│   │   │   └── AppConstants.java      # Wake word, মডেল পাথ, কনফিগারেশন
+│   │   └── hybrid/
+│   │       └── HybridControlManager.java  # Shizuku থাকলে Shizuku, না থাকলে Accessibility চালাবে
+│   ├── voice/
+│   │   ├── wakeword/
+│   │   │   └── WakeWordMatcher.java   # "Anu / Anamika / Maya" শনাক্তকরণ
+│   │   ├── stt/
+│   │   │   └── OfflineSpeechEngine.java # অফলাইন কথা শোনা (Android Offline STT / Sherpa-ONNX)
+│   │   └── tts/
+│   │       └── FemaleVoiceManager.java # মেয়ের কণ্ঠে বাংলা ও ইংরেজি কথা বলা
+│   ├── ai/
+│   │   ├── memory/
+│   │   │   └── SelfLearningEngine.java # SQLite দিয়ে নিজে থেকে শেখা (কমান্ড, অভ্যাস, পছন্দ)
+│   │   ├── llm/
+│   │   │   └── LocalLlmEngine.java    # অফলাইন LLM (MediaPipe Gemma/Qwen .task)
+│   │   └── brain/
+│   │       └── AnuBrain.java          # কমান্ড, মেমোরি ও AI-এর মূল মস্তিষ্ক
+│   ├── automation/
+│   │   ├── shizuku/
+│   │   │   ├── ShizukuHelper.java     # Shizuku বাইন্ডার ও পারমিশন ম্যানেজার
+│   │   │   └── AnuShizukuService.java # Shizuku ব্যাকগ্রাউন্ড শেল সার্ভিস
+│   │   ├── accessibility/
+│   │   │   └── AnuAccessibilityService.java # Shizuku ছাড়া ফোনের স্ক্রিন ও অ্যাপ নিয়ন্ত্রণ
+│   │   └── system/
+│   │       └── DeviceActionHelper.java # ফ্ল্যাশলাইট, কল, ভলিউম, অ্যাপ খোলা, অ্যালার্ম
+│   ├── service/
+│   │   └── AnuAssistantService.java   # ব্যাকগ্রাউন্ডে সবসময় শোনার Foreground Service
+│   └── ui/
+│       └── MainActivity.java          # মেইন স্ক্রিন, টিচিং UI ও পারমিশন উইজার্ড
+```
+
+---
+
+### ২. `build.gradle` (Module: `app`)
+
+```groovy
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.herabarman.anuai'
+    compileSdk 36 // Android 16
+
+    defaultConfig {
+        applicationId "com.herabarman.anuai"
+        minSdk 26     // Android 8.0
+        targetSdk 36  // Android 16
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildFeatures {
+        aidl true
+        viewBinding true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/{AL2.0,LGPL2.1}'
+        }
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.core:core:1.15.0'
+
+    // Shizuku API (Android 8 - 16 হাইব্রিড সিস্টেম কন্ট্রোলের জন্য)
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+
+    // অফলাইন AI/LLM চালানোর জন্য (MediaPipe GenAI Tasks - Gemma/Qwen .task মডেল)
+    implementation 'com.google.mediapipe:tasks-genai:0.10.35'
+}
+```
+*(দ্রষ্টব্য: সম্পূর্ণ অফলাইন বাংলা Wake-Word ও STT-র জন্য পরবর্তীতে `sherpa-onnx` AAR ফাইল `app/libs/` ফোল্ডারে দিয়ে সহজেই `OfflineSpeechEngine.java`-তে যুক্ত করতে পারবেন।)*
+
+---
+
+### ৩. `AndroidManifest.xml`
+Android 14–16-তে ব্যাকগ্রাউন্ড মাইক্রোফোন ও Shizuku-র জন্য সঠিক পারমিশন এবং সার্ভিস ডিক্লারেশন:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- ভয়েস ও সিস্টেম পারমিশন -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- ফোনের সব কাজ করার পারমিশন -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+
+    <!-- স্টোরেজ (অফলাইন AI মডেল ও মেমোরি ব্যাকআপের জন্য) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+
+    <application
+        android:name=".app.AnuApplication"
+        android:allowBackup="true"
+        android:label="AnuAi"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ব্যাকগ্রাউন্ডে ভয়েস শোনার সার্ভিস (Android 8 - 16 compatible) -->
+        <service
+            android:name=".service.AnuAssistantService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Shizuku ছাড়া ফোনের পুরো অটোমেশনের জন্য Accessibility Service -->
+        <service
+            android:name=".automation.accessibility.AnuAccessibilityService"
+            android:exported="true"
+            android:label="AnuAi Control Service"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/anu_accessibility_config" />
+        </service>
+
+        <!-- Shizuku Provider -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+</manifest>
+```
+
+**`app/src/main/res/xml/anu_accessibility_config.xml` তৈরি করুন:**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeAllMask"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100" />
+```
+
+---
+
+### ৪. মেইন জাভা কোডসমূহ
+
+#### ক) কনফিগারেশন: `core/config/AppConstants.java`
+```java
+package com.herabarman.anuai.core.config;
+
+public final class AppConstants {
+    private AppConstants() {}
+
+    public static final String CHANNEL_ID = "anu_assistant_channel";
+    public static final int NOTIFICATION_ID = 1001;
+
+    // Wake Words (ইংরেজি + বাংলা + সম্ভাব্য উচ্চারণ)
+    public static final String[] WAKE_WORDS = {
+        "anu", "অণু", "অনু",
+        "anamika", "অনামিকা", "onamika",
+        "maya", "মায়া", "মায়া", "maiya"
+    };
+
+    // অফলাইন AI মডেল পাথ (ফোনের স্টোরেজে রাখা যাবে)
+    public static final String OFFLINE_LLM_FILENAME = "anu_model.task";
+}
+```
+
+#### খ) Wake Word শনাক্তকরণ: `voice/wakeword/WakeWordMatcher.java`
+আপনি **"Anu"**, **"Anamika"** বা **"Maya"** যে নামেই ডাকবেন, সাথে সাথে সাড়া দেবে এবং নামের পরের আসল কমান্ডটি আলাদা করে নেবে:
+
+```java
+package com.herabarman.anuai.voice.wakeword;
+
+import com.herabarman.anuai.core.config.AppConstants;
+import java.util.Locale;
+
+public class WakeWordMatcher {
+
+    public static class MatchResult {
+        public final boolean woken;
+        public final String matchedName;
+        public final String remainingCommand;
+
+        public MatchResult(boolean woken, String matchedName, String remainingCommand) {
+            this.woken = woken;
+            this.matchedName = matchedName;
+            this.remainingCommand = remainingCommand;
+        }
+    }
+
+    public static MatchResult check(String spokenText) {
+        if (spokenText == null || spokenText.trim().isEmpty()) {
+            return new MatchResult(false, "", "");
+        }
+
+        String lower = spokenText.toLowerCase(Locale.ROOT).trim();
+        for (String wake : AppConstants.WAKE_WORDS) {
+            if (lower.contains(wake)) {
+                // নামের পরের কমান্ড অংশ বের করা (যেমন: "অনামিকা ওয়াইফাই অন করো" -> "ওয়াইফাই অন করো")
+                int idx = lower.indexOf(wake);
+                String after = spokenText.substring(Math.min(spokenText.length(), idx + wake.length())).trim();
+                after = after.replaceFirst("^[,।!?\\s]+", "");
+                return new MatchResult(true, wake, after);
+            }
+        }
+        return new MatchResult(false, "", "");
+    }
+}
+```
+
+#### গ) মেয়ের কণ্ঠে কথা বলা: `voice/tts/FemaleVoiceManager.java`
+অফলাইনে ফোনের TTS ইঞ্জিন থেকে মেয়ের কণ্ঠ (Female voice) বেছে নেওয়া এবং মিষ্টি পিচ সেট করা:
+
+```java
+package com.herabarman.anuai.voice.tts;
+
+import android.content.Context;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import java.util.Locale;
+import java.util.Set;
+
+public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
+
+    private TextToSpeech tts;
+    private boolean isReady = false;
+    private final Locale banglaLocale = new Locale("bn", "BD");
+
+    public FemaleVoiceManager(Context context) {
+        tts = new TextToSpeech(context.getApplicationContext(), this);
+    }
+
+    @Override
+    public void onInit(int status) {
+        if (status == TextToSpeech.SUCCESS) {
+            isReady = true;
+            // মেয়ের কণ্ঠের জন্য হালকা হাই পিচ ও স্বাভাবিক গতি
+            tts.setPitch(1.18f);
+            tts.setSpeechRate(0.96f);
+            selectBestFemaleVoice(banglaLocale);
+        }
+    }
+
+    private void selectBestFemaleVoice(Locale preferredLocale) {
+        int res = tts.setLanguage(preferredLocale);
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.setLanguage(new Locale("bn", "IN"));
+        }
+
+        try {
+            Set<Voice> voices = tts.getVoices();
+            if (voices != null) {
+                for (Voice v : voices) {
+                    String name = v.getName().toLowerCase(Locale.ROOT);
+                    // অফলাইন ও ফিমেল ভয়েস খোঁজা
+                    boolean isOffline = !v.isNetworkConnectionRequired();
+                    boolean isBangla = v.getLocale().getLanguage().equals("bn");
+                    boolean looksFemale = name.contains("female") || name.contains("f00")
+                            || name.contains("bn-bd-x-ban") || name.contains("sfg");
+
+                    if (isBangla && isOffline && looksFemale) {
+                        tts.setVoice(v);
+                        return;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public void speak(String text) {
+        if (!isReady || text == null || text.trim().isEmpty()) return;
+
+        // লেখাটি ইংরেজি নাকি বাংলা তা দেখে ভাষা অ্যাডজাস্ট করা
+        boolean hasBangla = text.chars().anyMatch(c -> c >= 0x0980 && c <= 0x09FF);
+        if (hasBangla) {
+            selectBestFemaleVoice(banglaLocale);
+        } else {
+            tts.setLanguage(Locale.US);
+        }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "anu_tts_" + System.currentTimeMillis());
+    }
+
+    public void stop() {
+        if (tts != null) tts.stop();
+    }
+
+    public void shutdown() {
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
+    }
+}
+```
+
+---
+
+#### ঘ) Shizuku + Shizuku ছাড়া হাইব্রিড কন্ট্রোল
+
+**১. AIDL ফাইল: `app/src/main/aidl/com/herabarman/anuai/IAnuShellService.aidl`**
+```java
+package com.herabarman.anuai;
+
+interface IAnuShellService {
+    void destroy() = 16777114;
+    String exec(String command) = 1;
+}
+```
+
+**২. Shizuku শেল সার্ভিস: `automation/shizuku/AnuShizukuService.java`**
+```java
+package com.herabarman.anuai.automation.shizuku;
+
+import com.herabarman.anuai.IAnuShellService;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+
+public class AnuShizukuService extends IAnuShellService.Stub {
+
+    @Override
+    public void destroy() {
+        System.exit(0);
+    }
+
+    @Override
+    public String exec(String command) {
+        StringBuilder output = new StringBuilder();
+        try {
+            Process process = Runtime.getRuntime().exec(new String[]{"sh", "-c", command});
+            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append("\n");
+            }
+            process.waitFor();
+        } catch (Exception e) {
+            return "ERROR: " + e.getMessage();
+        }
+        return output.toString().trim();
+    }
+}
+```
+
+**৩. Shizuku ম্যানেজার: `automation/shizuku/ShizukuHelper.java`**
+```java
+package com.herabarman.anuai.automation.shizuku;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.os.IBinder;
+import com.herabarman.anuai.IAnuShellService;
+import rikka.shizuku.Shizuku;
+
+public class ShizukuHelper {
+
+    private static IAnuShellService shellService;
+    private static Shizuku.UserServiceArgs serviceArgs;
+
+    public static boolean isShizukuAvailable() {
+        try {
+            return Shizuku.pingBinder()
+                    && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static void requestPermission(int requestCode) {
+        try {
+            if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(requestCode);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void bind(Context context) {
+        if (!isShizukuAvailable()) return;
+
+        serviceArgs = new Shizuku.UserServiceArgs(
+                new ComponentName(context.getPackageName(), AnuShizukuService.class.getName()))
+                .daemon(false)
+                .processNameSuffix("anu_shell")
+                .debuggable(false)
+                .version(1);
+
+        Shizuku.bindUserService(serviceArgs, new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder service) {
+                shellService = IAnuShellService.Stub.asInterface(service);
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                shellService = null;
+            }
+        });
+    }
+
+    public static String runCommand(String cmd) {
+        try {
+            if (shellService != null) {
+                return shellService.exec(cmd);
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+}
+```
+
+**৪. Shizuku ছাড়া পুরো ফোন নিয়ন্ত্রণ: `automation/accessibility/AnuAccessibilityService.java`**
+```java
+package com.herabarman.anuai.automation.accessibility;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.List;
+
+public class AnuAccessibilityService extends AccessibilityService {
+
+    private static AnuAccessibilityService instance;
+
+    public static AnuAccessibilityService getInstance() {
+        return instance;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        // প্রয়োজনে স্ক্রিনের বর্তমান তথ্য এখান থেকে পড়া যাবে
+    }
+
+    @Override
+    public void onInterrupt() {}
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        instance = null;
+    }
+
+    public boolean performBack() {
+        return performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    public boolean performHome() {
+        return performGlobalAction(GLOBAL_ACTION_HOME);
+    }
+
+    public boolean openNotifications() {
+        return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+    }
+
+    public boolean takeScreenshot() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            return performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+        }
+        return false;
+    }
+
+    // স্ক্রিনের কোনো লেখা (যেমন "Send", "Wi-Fi", "Turn on") খুঁজে ক্লিক করা
+    public boolean clickByText(String targetText) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByText(targetText);
+        if (nodes != null) {
+            for (AccessibilityNodeInfo node : nodes) {
+                AccessibilityNodeInfo clickable = findClickableParent(node);
+                if (clickable != null) {
+                    return clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
+            }
+        }
+        return false;
+    }
+
+    // ইনপুট বক্সে টেক্সট লেখা (যেমন WhatsApp বা Search বক্স)
+    public boolean typeTextInFocusedField(String text) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+
+        AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (focused != null) {
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+            return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        }
+        return false;
+    }
+
+    // স্ক্রিনে স্ক্রল করা
+    public void scrollScreen(boolean down) {
+        Path path = new Path();
+        if (down) {
+            path.moveTo(500, 1500);
+            path.lineTo(500, 500);
+        } else {
+            path.moveTo(500, 500);
+            path.lineTo(500, 1500);
+        }
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 300));
+        dispatchGesture(builder.build(), null, null);
+    }
+
+    private AccessibilityNodeInfo findClickableParent(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo current = node;
+        while (current != null) {
+            if (current.isClickable()) return current;
+            current = current.getParent();
+        }
+        return null;
+    }
+}
+```
+
+**৫. হাইব্রিড রাউটার: `core/hybrid/HybridControlManager.java`**
+এটি স্বয়ংক্রিয়ভাবে ঠিক করবে Shizuku দিয়ে কাজ করবে নাকি Shizuku ছাড়া Accessibility/System API দিয়ে করবে:
+
+```java
+package com.herabarman.anuai.core.hybrid;
+
+import android.content.Context;
+import android.content.Intent;
+import android.provider.Settings;
+import com.herabarman.anuai.automation.accessibility.AnuAccessibilityService;
+import com.herabarman.anuai.automation.shizuku.ShizukuHelper;
+import com.herabarman.anuai.automation.system.DeviceActionHelper;
+
+public class HybridControlManager {
+
+    private final Context context;
+
+    public HybridControlManager(Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    public String setWifi(boolean enable) {
+        if (ShizukuHelper.isShizukuAvailable()) {
+            ShizukuHelper.runCommand("svc wifi " + (enable ? "enable" : "disable"));
+            return enable ? "ওয়াইফাই চালু করেছি।" : "ওয়াইফাই বন্ধ করেছি।";
+        }
+        // Shizuku ছাড়া ফলব্যাক: Quick Settings বা Panel খোলা + Accessibility ক্লিক
+        Intent panel = new Intent(Settings.Panel.ACTION_WIFI);
+        panel.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(panel);
+        return "ওয়াইফাই সেটিংস খুলে দিয়েছি।";
+    }
+
+    public String setMobileData(boolean enable) {
+        if (ShizukuHelper.isShizukuAvailable()) {
+            ShizukuHelper.runCommand("svc data " + (enable ? "enable" : "disable"));
+            return enable ? "মোবাইল ডাটা চালু করেছি।" : "মোবাইল ডাটা বন্ধ করেছি।";
+        }
+        Intent panel = new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY);
+        panel.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(panel);
+        return "ইন্টারনেট প্যানেল খুলে দিয়েছি।";
+    }
+
+    public String setBluetooth(boolean enable) {
+        if (ShizukuHelper.isShizukuAvailable()) {
+            ShizukuHelper.runCommand("cmd bluetooth_manager " + (enable ? "enable" : "disable"));
+            return enable ? "ব্লুটুথ চালু করেছি।" : "ব্লুটুথ বন্ধ করেছি।";
+        }
+        Intent intent = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+        return "ব্লুটুথ সেটিংস খুলে দিয়েছি।";
+    }
+
+    public String clickTextOnScreen(String text) {
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null && acc.clickByText(text)) {
+            return text + " ক্লিক করেছি।";
+        }
+        return "স্ক্রিনে '" + text + "' খুঁজে পাইনি, অথবা অ্যাক্সেসিবিলিটি চালু নেই।";
+    }
+
+    public String goHome() {
+        if (ShizukuHelper.isShizukuAvailable()) {
+            ShizukuHelper.runCommand("input keyevent 3");
+            return "হোম স্ক্রিনে ফিরে এসেছি।";
+        }
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            acc.performHome();
+            return "হোম স্ক্রিনে ফিরে এসেছি।";
+        }
+        return DeviceActionHelper.goHomeIntent(context);
+    }
+
+    public String goBack() {
+        if (ShizukuHelper.isShizukuAvailable()) {
+            ShizukuHelper.runCommand("input keyevent 4");
+            return "পেছনে গিয়েছি।";
+        }
+        AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
+        if (acc != null) {
+            acc.performBack();
+            return "পেছনে গিয়েছি।";
+        }
+        return "ব্যাক করার জন্য Accessibility অথবা Shizuku চালু করুন।";
+    }
+
+    public String runCustomShellOrClick(String target) {
+        if (ShizukuHelper.isShizukuAvailable()) {
+            ShizukuHelper.runCommand(target);
+            return "কমান্ড সম্পন্ন হয়েছে।";
+        }
+        return "শেল কমান্ড চালাতে Shizuku চালু থাকতে হবে।";
+    }
+}
+```
+
+---
+
+#### ঙ) সিস্টেম কন্ট্রোল: `automation/system/DeviceActionHelper.java`
+Shizuku ছাড়াই সরাসরি ফোনের কাজ করার জন্য (অ্যাপ খোলা, ফ্ল্যাশলাইট, ভলিউম, কল):
+
+```java
+package com.herabarman.anuai.automation.system;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.net.Uri;
+import java.util.List;
+import java.util.Locale;
+
+public class DeviceActionHelper {
+
+    public static String toggleFlashlight(Context context, boolean on) {
+        try {
+            CameraManager cm = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+            if (cm != null && cm.getCameraIdList().length > 0) {
+                cm.setTorchMode(cm.getCameraIdList()[0], on);
+                return on ? "ফ্ল্যাশলাইট জ্বালিয়ে দিয়েছি।" : "ফ্ল্যাশলাইট বন্ধ করেছি।";
+            }
+        } catch (Exception e) {
+            return "ফ্ল্যাশলাইট নিয়ন্ত্রণ করা যায়নি।";
+        }
+        return "ফ্ল্যাশলাইট পাওয়া যায়নি।";
+    }
+
+    public static String adjustVolume(Context context, boolean up) {
+        AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            am.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
+                    AudioManager.FLAG_SHOW_UI
+            );
+            return up ? "সাউন্ড বাড়িয়েছি।" : "সাউন্ড কমিয়েছি।";
+        }
+        return "ভলিউম পরিবর্তন করা যায়নি।";
+    }
+
+    public static String openAppByName(Context context, String appNameQuery) {
+        PackageManager pm = context.getPackageManager();
+        List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
+        String target = appNameQuery.toLowerCase(Locale.ROOT).trim();
+
+        for (ApplicationInfo app : apps) {
+            String label = pm.getApplicationLabel(app).toString().toLowerCase(Locale.ROOT);
+            if (label.contains(target)) {
+                Intent launch = pm.getLaunchIntentForPackage(app.packageName);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(launch);
+                    return appNameQuery + " খুলে দিয়েছি।";
+                }
+            }
+        }
+        return appNameQuery + " অ্যাপটি ফোনে খুঁজে পাইনি।";
+    }
+
+    public static String dialNumber(Context context, String number) {
+        Intent intent = new Intent(Intent.ACTION_CALL);
+        intent.setData(Uri.parse("tel:" + number.replaceAll("[^0-9+*#]", "")));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+            return number + " নম্বরে কল করছি।";
+        } catch (SecurityException e) {
+            return "কল করার পারমিশন দেওয়া নেই।";
+        }
+    }
+
+    public static String goHomeIntent(Context context) {
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(home);
+        return "হোম স্ক্রিনে চলে এসেছি।";
+    }
+}
+```
+
+---
+
+#### চ) নিজে থেকে শেখার ইঞ্জিন: `ai/memory/SelfLearningEngine.java`
+আপনি অনুকে যা শেখাবেন (যেমন: নতুন শর্টকাট কমান্ড, আপনার নাম/পছন্দ, কথাবার্তার ধরণ) এবং আপনি প্রতিদিন কী করেন তা অফলাইন SQLite ডাটাবেসে সংরক্ষণ করবে:
+
+```java
+package com.herabarman.anuai.ai.memory;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public class SelfLearningEngine extends SQLiteOpenHelper {
+
+    private static final String DB_NAME = "anu_memory.db";
+    private static final int DB_VERSION = 1;
+
+    public SelfLearningEngine(Context context) {
+        super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        // ১. শেখানো কমান্ড (যেমন: "বাড়ি যাচ্ছি" -> "WIFI_OFF;DATA_ON")
+        db.execSQL("CREATE TABLE learned_skills (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "trigger_phrase TEXT UNIQUE," +
+                "action_script TEXT," +
+                "reply_text TEXT," +
+                "usage_count INTEGER DEFAULT 1)");
+
+        // ২. কথোপকথন ও পছন্দ মনে রাখা (Episodic Memory)
+        db.execSQL("CREATE TABLE memories (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "fact TEXT," +
+                "created_at INTEGER)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {}
+
+    // নতুন কমান্ড শেখানো
+    public void teachSkill(String triggerPhrase, String actionScript, String replyText) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("trigger_phrase", triggerPhrase.toLowerCase(Locale.ROOT).trim());
+        cv.put("action_script", actionScript);
+        cv.put("reply_text", replyText);
+        db.insertWithOnConflict("learned_skills", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    // আগে শেখানো কোনো কমান্ডের সাথে মেলে কি না দেখা
+    public String[] findLearnedSkill(String spoken) {
+        SQLiteDatabase db = getReadableDatabase();
+        String lower = spoken.toLowerCase(Locale.ROOT).trim();
+
+        try (Cursor c = db.rawQuery("SELECT id, trigger_phrase, action_script, reply_text FROM learned_skills", null)) {
+            while (c.moveToNext()) {
+                String trigger = c.getString(1);
+                if (lower.contains(trigger)) {
+                    int id = c.getInt(0);
+                    db.execSQL("UPDATE learned_skills SET usage_count = usage_count + 1 WHERE id = " + id);
+                    return new String[]{c.getString(2), c.getString(3)};
+                }
+            }
+        }
+        return null;
+    }
+
+    // ব্যবহারকারীর ব্যক্তিগত তথ্য বা অভ্যাস মনে রাখা
+    public void rememberFact(String fact) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("fact", fact);
+        cv.put("created_at", System.currentTimeMillis());
+        db.insert("memories", null, cv);
+    }
+
+    public List<String> getRecentMemories(int limit) {
+        List<String> list = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery("SELECT fact FROM memories ORDER BY id DESC LIMIT " + limit, null)) {
+            while (c.moveToNext()) {
+                list.add(c.getString(0));
+            }
+        }
+        return list;
+    }
+}
+```
+
+---
+
+#### ছ) অফলাইন Local LLM: `ai/llm/LocalLlmEngine.java`
+অফলাইনে কথা বলার ও যুক্তি দিয়ে উত্তর দেওয়ার জন্য Google MediaPipe `LlmInference` (যেমন `gemma-3-1b-it` বা `qwen2.5-1.5b` `.task` ফাইল) ব্যবহার:
+
+```java
+package com.herabarman.anuai.ai.llm;
+
+import android.content.Context;
+import com.google.mediapipe.tasks.genai.llminference.LlmInference;
+import com.herabarman.anuai.core.config.AppConstants;
+import java.io.File;
+import java.util.List;
+
+public class LocalLlmEngine {
+
+    private LlmInference llmInference;
+    private boolean modelLoaded = false;
+
+    public void init(Context context) {
+        File modelFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
+        if (!modelFile.exists()) {
+            modelLoaded = false;
+            return;
+        }
+        try {
+            LlmInference.LlmInferenceOptions options = LlmInference.LlmInferenceOptions.builder()
+                    .setModelPath(modelFile.getAbsolutePath())
+                    .setMaxTokens(512)
+                    .build();
+            llmInference = LlmInference.createFromOptions(context, options);
+            modelLoaded = true;
+        } catch (Exception e) {
+            modelLoaded = false;
+        }
+    }
+
+    public boolean isModelLoaded() {
+        return modelLoaded;
+    }
+
+    public String chat(String userMessage, List<String> userMemories) {
+        if (!modelLoaded || llmInference == null) {
+            return "আমি অনু। অফলাইন এআই মডেল ফাইলটি (" + AppConstants.OFFLINE_LLM_FILENAME + ") ফোনে রাখলে আমি আরও বুদ্ধিমানের মতো সব প্রশ্নের উত্তর দিতে পারবো।";
+        }
+
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("You are Anu (also called Anamika or Maya), a warm, caring, intelligent female personal AI assistant on Android. ");
+        prompt.append("Reply concisely in natural Bengali (or English if asked in English).\n");
+
+        if (userMemories != null && !userMemories.isEmpty()) {
+            prompt.append("Things you learned about the user:\n");
+            for (String m : userMemories) {
+                prompt.append("- ").append(m).append("\n");
+            }
+        }
+        prompt.append("User: ").append(userMessage).append("\nAnu:");
+
+        try {
+            return llmInference.generateResponse(prompt.toString());
+        } catch (Exception e) {
+            return "দুঃখিত, উত্তর তৈরি করতে সমস্যা হয়েছে।";
+        }
+    }
+}
+```
+
+---
+
+#### জ) মূল মস্তিষ্ক (Command + Self-Learning + LLM Router): `ai/brain/AnuBrain.java`
+```java
+package com.herabarman.anuai.ai.brain;
+
+import android.content.Context;
+import com.herabarman.anuai.ai.llm.LocalLlmEngine;
+import com.herabarman.anuai.ai.memory.SelfLearningEngine;
+import com.herabarman.anuai.automation.system.DeviceActionHelper;
+import com.herabarman.anuai.core.hybrid.HybridControlManager;
+import java.util.Locale;
+
+public class AnuBrain {
+
+    private final Context context;
+    private final HybridControlManager controlManager;
+    private final SelfLearningEngine memory;
+    private final LocalLlmEngine llm;
+
+    public AnuBrain(Context context) {
+        this.context = context.getApplicationContext();
+        this.controlManager = new HybridControlManager(this.context);
+        this.memory = new SelfLearningEngine(this.context);
+        this.llm = new LocalLlmEngine();
+        new Thread(() -> this.llm.init(this.context)).start();
+    }
+
+    public String processInput(String input) {
+        if (input == null || input.trim().isEmpty()) {
+            return "হ্যাঁ বলো, আমি শুনছি।";
+        }
+
+        String lower = input.toLowerCase(Locale.ROOT).trim();
+
+        // ১. ব্যবহারকারী যদি কিছু মনে রাখতে বলে ("মনে রাখো ...")
+        if (lower.startsWith("মনে রাখো") || lower.startsWith("remember that")) {
+            String fact = input.replaceFirst("(?i)(মনে রাখো|remember that)", "").trim();
+            memory.rememberFact(fact);
+            return "ঠিক আছে, আমি এটা মনে রাখলাম: " + fact;
+        }
+
+        // ২. আগে শেখানো কোনো শর্টকাট কমান্ড আছে কি না চেক করা
+        String[] skill = memory.findLearnedSkill(lower);
+        if (skill != null) {
+            executeScript(skill[0]);
+            return skill[1];
+        }
+
+        // ৩. বিল্ট-ইন সিস্টেম কমান্ড (বাংলা + ইংরেজি + বাংলিশ)
+        if (lower.contains("wifi") || lower.contains("ওয়াইফাই")) {
+            boolean on = lower.contains("on") || lower.contains("চালু") || lower.contains("অন");
+            return controlManager.setWifi(on);
+        }
+
+        if (lower.contains("data") || lower.contains("ডাটা") || lower.contains("নেট")) {
+            boolean on = lower.contains("on") || lower.contains("চালু") || lower.contains("অন");
+            return controlManager.setMobileData(on);
+        }
+
+        if (lower.contains("bluetooth") || lower.contains("ব্লুটুথ")) {
+            boolean on = lower.contains("on") || lower.contains("চালু") || lower.contains("অন");
+            return controlManager.setBluetooth(on);
+        }
+
+        if (lower.contains("flash") || lower.contains("torch") || lower.contains("লাইট") || lower.contains("টর্চ")) {
+            boolean on = lower.contains("on") || lower.contains("জ্বালাও") || lower.contains("চালু");
+            return DeviceActionHelper.toggleFlashlight(context, on);
+        }
+
+        if (lower.contains("volume") || lower.contains("সাউন্ড") || lower.contains("আওয়াজ")) {
+            boolean up = lower.contains("up") || lower.contains("বাড়াও") || lower.contains("বেশি");
+            return DeviceActionHelper.adjustVolume(context, up);
+        }
+
+        if (lower.contains("home") || lower.contains("হোম")) {
+            return controlManager.goHome();
+        }
+
+        if (lower.contains("back") || lower.contains("ব্যাক") || lower.contains("পেছনে")) {
+            return controlManager.goBack();
+        }
+
+        if (lower.startsWith("open ") || lower.contains("খোলো") || lower.contains("ওপেন")) {
+            String appName = lower.replace("open", "").replace("খোলো", "").replace("ওপেন", "").trim();
+            return DeviceActionHelper.openAppByName(context, appName);
+        }
+
+        if (lower.startsWith("click ") || lower.contains("ক্লিক")) {
+            String target = input.replaceAll("(?i)(click|ক্লিক করো|ক্লিক)", "").trim();
+            return controlManager.clickTextOnScreen(target);
+        }
+
+        // ৪. কোনো সিস্টেম কমান্ড না হলে অফলাইন AI দিয়ে স্বাভাবিক গল্প/উত্তর দেওয়া
+        return llm.chat(input, memory.getRecentMemories(10));
+    }
+
+    private void executeScript(String script) {
+        if (script == null) return;
+        String[] actions = script.split(";");
+        for (String act : actions) {
+            switch (act.trim()) {
+                case "WIFI_OFF": controlManager.setWifi(false); break;
+                case "WIFI_ON": controlManager.setWifi(true); break;
+                case "DATA_ON": controlManager.setMobileData(true); break;
+                case "DATA_OFF": controlManager.setMobileData(false); break;
+                case "FLASH_ON": DeviceActionHelper.toggleFlashlight(context, true); break;
+                case "FLASH_OFF": DeviceActionHelper.toggleFlashlight(context, false); break;
+            }
+        }
+    }
+
+    public SelfLearningEngine getMemory() {
+        return memory;
+    }
+}
+```
+
+---
+
+#### ঝ) ব্যাকগ্রাউন্ড লিসেনিং সার্ভিস: `service/AnuAssistantService.java`
+Android 8 থেকে Android 16 পর্যন্ত ব্যাকগ্রাউন্ডে Microphone Foreground Service হিসেবে চলবে এবং "Anu / Anamika / Maya" ডাকলেই সাড়া দেবে:
+
+```java
+package com.herabarman.anuai.service;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import androidx.core.app.NotificationCompat;
+import com.herabarman.anuai.ai.brain.AnuBrain;
+import com.herabarman.anuai.core.config.AppConstants;
+import com.herabarman.anuai.voice.tts.FemaleVoiceManager;
+import com.herabarman.anuai.voice.wakeword.WakeWordMatcher;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class AnuAssistantService extends Service {
+
+    private SpeechRecognizer speechRecognizer;
+    private Intent recognizerIntent;
+    private FemaleVoiceManager voiceManager;
+    private AnuBrain anuBrain;
+    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean awaitFollowUpCommand = false;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+        startForegroundCompat();
+
+        voiceManager = new FemaleVoiceManager(this);
+        anuBrain = new AnuBrain(this);
+
+        setupOfflineSpeechRecognizer();
+        startListening();
+    }
+
+    private void startForegroundCompat() {
+        Notification notification = new NotificationCompat.Builder(this, AppConstants.CHANNEL_ID)
+                .setContentTitle("AnuAi সক্রিয় আছে")
+                .setContentText("অণু, অনামিকা বা মায়া বলে ডাকুন...")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setOngoing(true)
+                .build();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(AppConstants.NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        } else {
+            startForeground(AppConstants.NOTIFICATION_ID, notification);
+        }
+    }
+
+    private void setupOfflineSpeechRecognizer() {
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        recognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true); // অফলাইন মোড
+
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onPartialResults(Bundle partialResults) {}
+            @Override public void onEvent(int eventType, Bundle params) {}
+
+            @Override
+            public void onError(int error) {
+                mainHandler.postDelayed(() -> startListening(), 700);
+            }
+
+            @Override
+            public void onResults(Bundle results) {
+                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (matches != null && !matches.isEmpty()) {
+                    handleSpokenText(matches.get(0));
+                }
+                mainHandler.postDelayed(() -> startListening(), 500);
+            }
+        });
+    }
+
+    private void handleSpokenText(String text) {
+        WakeWordMatcher.MatchResult match = WakeWordMatcher.check(text);
+
+        if (match.woken) {
+            if (match.remainingCommand.isEmpty()) {
+                awaitFollowUpCommand = true;
+                voiceManager.speak("হ্যাঁ, বলো। আমি শুনছি।");
+            } else {
+                awaitFollowUpCommand = false;
+                executeWithAi(match.remainingCommand);
+            }
+        } else if (awaitFollowUpCommand) {
+            awaitFollowUpCommand = false;
+            executeWithAi(text);
+        }
+    }
+
+    private void executeWithAi(String command) {
+        aiExecutor.execute(() -> {
+            String reply = anuBrain.processInput(command);
+            mainHandler.post(() -> voiceManager.speak(reply));
+        });
+    }
+
+    private void startListening() {
+        try {
+            if (speechRecognizer != null) {
+                speechRecognizer.startListening(recognizerIntent);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void createNotificationChannel() {
+        NotificationChannel channel = new NotificationChannel(
+                AppConstants.CHANNEL_ID,
+                "AnuAi Voice Service",
+                NotificationManager.IMPORTANCE_LOW
+        );
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.createNotificationChannel(channel);
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (speechRecognizer != null) speechRecognizer.destroy();
+        if (voiceManager != null) voiceManager.shutdown();
+        aiExecutor.shutdown();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
+```
+
+---
+
+#### ঞ) মেইন অ্যাক্টিভিটি: `ui/MainActivity.java`
+এখান থেকে আপনি পারমিশন (Mic, Shizuku, Accessibility), সার্ভিস চালু করা এবং অনুকে নতুন কমান্ড শেখাতে পারবেন:
+
+```java
+package com.herabarman.anuai.ui;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.activity.EdgeToEdge;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import com.herabarman.anuai.ai.brain.AnuBrain;
+import com.herabarman.anuai.automation.shizuku.ShizukuHelper;
+import com.herabarman.anuai.service.AnuAssistantService;
+import rikka.shizuku.Shizuku;
+
+public class MainActivity extends AppCompatActivity {
+
+    private AnuBrain brain;
+    private final Shizuku.OnRequestPermissionResultListener shizukuListener = (requestCode, grantResult) -> {
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            ShizukuHelper.bind(this);
+            Toast.makeText(this, "Shizuku কানেক্ট হয়েছে!", Toast.LENGTH_SHORT).show();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this); // Android 15/16 Edge-to-Edge সাপোর্ট
+        super.onCreate(savedInstanceState);
+
+        Shizuku.addRequestPermissionResultListener(shizukuListener);
+        brain = new AnuBrain(this);
+        buildSimpleUi();
+        requestNecessaryPermissions();
+    }
+
+    private void buildSimpleUi() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(60, 140, 60, 60);
+
+        TextView title = new TextView(this);
+        title.setText("AnuAi - Personal Offline AI");
+        title.setTextSize(22f);
+
+        Button btnStart = new Button(this);
+        btnStart.setText("অনু সার্ভিস চালু করুন");
+        btnStart.setOnClickListener(v -> {
+            Intent svc = new Intent(this, AnuAssistantService.class);
+            ContextCompat.startForegroundService(this, svc);
+            Toast.makeText(this, "অণু এখন আপনার কথা শুনছে", Toast.LENGTH_SHORT).show();
+        });
+
+        Button btnShizuku = new Button(this);
+        btnShizuku.setText("Shizuku পারমিশন দিন (ঐচ্ছিক)");
+        btnShizuku.setOnClickListener(v -> {
+            if (ShizukuHelper.isShizukuAvailable()) {
+                ShizukuHelper.bind(this);
+                Toast.makeText(this, "Shizuku আগে থেকেই চালু আছে", Toast.LENGTH_SHORT).show();
+            } else {
+                ShizukuHelper.requestPermission(101);
+            }
+        });
+
+        Button btnAcc = new Button(this);
+        btnAcc.setText("Accessibility চালু করুন (Shizuku ছাড়া কাজের জন্য)");
+        btnAcc.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+
+        EditText etTeachCmd = new EditText(this);
+        etTeachCmd.setHint("কমান্ড লিখুন (যেমন: বাড়ি যাচ্ছি)");
+
+        Button btnTeach = new Button(this);
+        btnTeach.setText("এই কমান্ডে WiFi অফ ও Data অন শেখান");
+        btnTeach.setOnClickListener(v -> {
+            String phrase = etTeachCmd.getText().toString().trim();
+            if (!phrase.isEmpty()) {
+                brain.getMemory().teachSkill(phrase, "WIFI_OFF;DATA_ON", "ঠিক আছে, বাড়ি যাওয়ার মোড চালু করলাম।");
+                Toast.makeText(this, "নতুন কমান্ড শিখে নিয়েছি!", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        layout.addView(title);
+        layout.addView(btnStart);
+        layout.addView(btnShizuku);
+        layout.addView(btnAcc);
+        layout.addView(etTeachCmd);
+        layout.addView(btnTeach);
+        setContentView(layout);
+    }
+
+    private void requestNecessaryPermissions() {
+        ActivityCompat.requestPermissions(this, new String[]{
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.CAMERA
+        }, 200);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ActivityCompat.requestPermissions(this, new String[]{
+                    Manifest.permission.POST_NOTIFICATIONS
+            }, 201);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        Shizuku.removeRequestPermissionResultListener(shizukuListener);
+    }
+}
+```
+
+---
+
+### ৫. ১০০% অফলাইন এবং নির্ভুল করার জরুরি টিপস
+1. **অফলাইন বাংলা ভয়েস (Speech-to-Text & TTS):**
+   - ফোনের `Settings -> Google -> Voice -> Offline speech recognition`-এ গিয়ে **Bangla (Bangladesh)** এবং **English (US)** প্যাক ডাউনলোড করে রাখুন, তাহলে ফোনের বিল্ট-ইন STT সম্পূর্ণ অফলাইনে কাজ করবে।
+   - এছাড়া `Text-to-Speech output`-এ Google TTS-এর **Bengali (Bangladesh)** ভয়েস প্যাক ডাউনলোড করে নিলে কোনো ইন্টারনেট ছাড়াই মেয়ের কণ্ঠে সুন্দর বাংলা বলবে।
+2. **সম্পূর্ণ অফলাইন AI Brain (LLM):**
+   - HuggingFace বা Kaggle থেকে একটি ছোট `.task` মডেল (যেমন `gemma-3-1b-it-int4.task` বা `qwen2.5-1.5b`) ডাউনলোড করে অ্যাপের `files/anu_model.task` হিসেবে রাখলে অনু ইন্টারনেট ছাড়াই আপনার সাথে বুদ্ধিমান মানুষের মতো গল্প ও যুক্তিসঙ্গত কথা বলতে পারবে।
+3. **ভবিষ্যতে সহজে আপডেট করার নিয়ম:**
+   - নতুন কোনো ফোনের কাজ যোগ করতে চাইলে শুধু `DeviceActionHelper.java` ও `HybridControlManager.java`-তে ফাংশন যোগ করবেন, আর `AnuBrain.java`-তে তার কথা বোঝার লাইনটি বসিয়ে দেবেন। বাকি কোডে কোনো হাত দিতে হবে না!
+
+আপনি চাইলে এর পরের ধাপে **ভাসমান অ্যানিমেটেড বাবল (Floating Orb Overlay)** এবং **Sherpa-ONNX দিয়ে ডিপ অফলাইন বাংলা Wake-Word (ব্যাটারি সাশ্রয়ী)** কোডটিও যোগ করে দিতে পারি।
+
+---
+
+## You
+
+পুরো এপ্স টা বানিয়ে দাও একটা সুন্দর ইন্টারফেইস দিয়ে
+
+---
+
+## AI Studio
+
+নিচে **AnuAi (`com.herabarman.anuai`)** অ্যাপটির জন্য একটি আধুনিক **Dark Neon / Glowing AI Orb** ইন্টারফেসসহ **সম্পূর্ণ প্রজেক্ট** তৈরি করে দিলাম।
+
+এই ভার্সনে আপনি পাচ্ছেন:
+1. **আধুনিক Glowing Orb ইন্টারফেস:** অণু কথা বলার সময় বা শুনতে থাকলে স্ক্রিনের ওপরে নীল-বেগুনি রঙের **Glowing AI Orb** পালস করবে।
+2. **লাইভ চ্যাট ও ভয়েস UI:** আপনি মুখে বলুন বা লিখে কমান্ড দিন—রিয়েল-টাইমে চ্যাট বাবলে দেখতে পারবেন।
+3. **ভাসমান ফ্লোটিং বাবল (Floating Orb Overlay):** অ্যাপ মিনিমাইজ করা থাকলেও স্ক্রিনের পাশে একটি ছোট ভাসমান অণু বাবল থাকবে; ট্যাপ করলেই কথা শুনবে।
+4. **ভয়েস + UI থেকে নিজে শেখা (Self-Learning):** ডায়ালগ থেকে অথবা সরাসরি মুখে *"শিখে রাখো..."* বললেই নতুন কাজ শিখে নেবে।
+5. **ইন-অ্যাপ মডেল ইমপোর্টার:** ফোনের স্টোরেজ থেকে সরাসরি `.task` অফলাইন AI মডেল সিলেক্ট করার সুবিধা।
+6. **Android 8 (API 26) – Android 16 (API 36)** সম্পূর্ণ কম্প্যাটিবল (`EdgeToEdge` + `WindowInsets` + `Microphone Foreground Service`)।
+
+*(বিঃদ্রঃ আগের ধাপে দেওয়া `AppConstants.java`, `WakeWordMatcher.java`, `FemaleVoiceManager.java`, `IAnuShellService.aidl`, `AnuShizukuService.java`, `ShizukuHelper.java`, `AnuAccessibilityService.java`, `HybridControlManager.java`, `DeviceActionHelper.java` এবং `SelfLearningEngine.java` আগের ফোল্ডারেই থাকবে। নিচে বাকি সম্পূর্ণ UI, রিসোর্স, ওভারলে ও আপডেটেড ব্রেইন ফাইলগুলো দেওয়া হলো।)*
+
+---
+
+### ১. `app/build.gradle` (আপডেটেড UI লাইব্রেরিসহ)
+```groovy
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.herabarman.anuai'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.herabarman.anuai"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildFeatures {
+        aidl true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/{AL2.0,LGPL2.1}'
+        }
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.0'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.core:core:1.15.0'
+
+    // Shizuku
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+
+    // Offline LLM (MediaPipe GenAI)
+    implementation 'com.google.mediapipe:tasks-genai:0.10.35'
+}
+```
+
+---
+
+### ২. `app/src/main/AndroidManifest.xml` (Floating Overlay ও Boot Receiver সহ)
+আগের `AndroidManifest.xml`-এর `<application>` ট্যাগের ভেতরে নিচের দুটি সার্ভিস ও রিসিভার যোগ করে নিন:
+
+```xml
+        <!-- ভাসমান AI বাবল সার্ভিস -->
+        <service
+            android:name=".service.FloatingOrbService"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- ফোন রিস্টার্ট হলে অটো-স্টার্ট (ঐচ্ছিক) -->
+        <receiver
+            android:name=".receiver.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+```
+
+---
+
+### ৩. কালার, থিম ও মডার্ন ড্রয়েবল রিসোর্স (`app/src/main/res/`)
+
+#### ক) `res/values/colors.xml`
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_dark_top">#090D1A</color>
+    <color name="bg_dark_mid">#0F162B</color>
+    <color name="bg_dark_bottom">#070A14</color>
+
+    <color name="card_glass">#1A233D</color>
+    <color name="card_glass_stroke">#2E3D66</color>
+
+    <color name="neon_cyan">#00E5FF</color>
+    <color name="neon_violet">#9D4EDD</color>
+    <color name="neon_pink">#FF4D8D</color>
+    <color name="status_green">#2EE59D</color>
+    <color name="status_amber">#FFB020</color>
+
+    <color name="text_primary">#F4F7FF</color>
+    <color name="text_secondary">#9AA8C7</color>
+    <color name="bubble_user">#2A3A68</color>
+    <color name="bubble_anu">#141D35</color>
+</resources>
+```
+
+#### খ) `res/values/themes.xml`
+```xml
+<resources>
+    <style name="Theme.AnuAi" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/neon_cyan</item>
+        <item name="colorSecondary">@color/neon_violet</item>
+        <item name="android:windowBackground">@color/bg_dark_bottom</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
+```
+*(মনে করে `AndroidManifest.xml`-এ `android:theme="@style/Theme.AnuAi"` সেট করবেন।)*
+
+#### গ) ব্যাকগ্রাউন্ড ও অরব ড্রয়েবলসমূহ (`res/drawable/`)
+
+**`res/drawable/bg_main_gradient.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="270"
+        android:startColor="@color/bg_dark_top"
+        android:centerColor="@color/bg_dark_mid"
+        android:endColor="@color/bg_dark_bottom" />
+</shape>
+```
+
+**`res/drawable/orb_glow.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:type="radial"
+        android:gradientRadius="50%p"
+        android:startColor="#8800E5FF"
+        android:centerColor="#449D4EDD"
+        android:endColor="#00000000" />
+</shape>
+```
+
+**`res/drawable/orb_core.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="135"
+        android:startColor="@color/neon_cyan"
+        android:centerColor="@color/neon_violet"
+        android:endColor="@color/neon_pink" />
+    <stroke
+        android:width="2dp"
+        android:color="#AAFFFFFF" />
+</shape>
+```
+
+**`res/drawable/bg_chip_glass.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/card_glass" />
+    <corners android:radius="20dp" />
+    <stroke android:width="1dp" android:color="@color/card_glass_stroke" />
+</shape>
+```
+
+**`res/drawable/bg_input_bar.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#161E36" />
+    <corners android:radius="28dp" />
+    <stroke android:width="1dp" android:color="#30416E" />
+</shape>
+```
+
+**`res/drawable/bg_bubble_anu.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/bubble_anu" />
+    <corners
+        android:topLeftRadius="4dp"
+        android:topRightRadius="18dp"
+        android:bottomLeftRadius="18dp"
+        android:bottomRightRadius="18dp" />
+    <stroke android:width="1dp" android:color="#263760" />
+</shape>
+```
+
+**`res/drawable/bg_bubble_user.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="135"
+        android:startColor="#29488E"
+        android:endColor="#512E88" />
+    <corners
+        android:topLeftRadius="18dp"
+        android:topRightRadius="4dp"
+        android:bottomLeftRadius="18dp"
+        android:bottomRightRadius="18dp" />
+</shape>
+```
+
+#### ঘ) ভেক্টর আইকনসমূহ (`res/drawable/`)
+
+**`res/drawable/ic_mic.xml`**
+```xml
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.49 6,-3.31 6,-6.72h-1.7z"/>
+</vector>
+```
+
+**`res/drawable/ic_send.xml`**
+```xml
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#090D1A"
+        android:pathData="M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z"/>
+</vector>
+```
+
+**`res/drawable/ic_brain.xml`**
+```xml
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00E5FF"
+        android:pathData="M12,2a7,7 0,0 0,-7 7c0,2.38 1.19,4.47 3,5.74V17a1,1 0,0 0,1 1h6a1,1 0,0 0,1 -1v-2.26c1.81,-1.27 3,-3.36 3,-5.74a7,7 0,0 0,-7 -7zM9,21a1,1 0,0 0,1 1h4a1,1 0,0 0,1 -1v-1H9v1z"/>
+</vector>
+```
+
+**`res/drawable/ic_settings.xml`**
+```xml
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#F4F7FF"
+        android:pathData="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94 0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61l-2.01,-1.58zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6 3.6,1.62 3.6,3.6 -1.62,3.6 -3.6,3.6z"/>
+</vector>
+```
+
+---
+
+### ৪. লেআউট ফাইলসমূহ (`app/src/main/res/layout/`)
+
+#### ক) `res/layout/activity_main.xml`
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_main_gradient">
+
+    <!-- টপ বার -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="8dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="AnuAi"
+                android:textColor="@color/text_primary"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="অণু • অনামিকা • মায়া (Offline AI)"
+                android:textColor="@color/neon_cyan"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnTeach"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_chip_glass"
+            android:contentDescription="শেখান"
+            android:padding="9dp"
+            android:src="@drawable/ic_brain" />
+
+        <ImageButton
+            android:id="@+id/btnPermissions"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:background="@drawable/bg_chip_glass"
+            android:contentDescription="সেটিংস"
+            android:padding="9dp"
+            android:src="@drawable/ic_settings" />
+    </LinearLayout>
+
+    <!-- স্ট্যাটাস চিপস (Shizuku / Accessibility / Offline LLM) -->
+    <HorizontalScrollView
+        android:id="@+id/statusScroll"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="4dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topBar">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/chipControlMode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="● হাইব্রিড মোড চেক হচ্ছে..."
+                android:textColor="@color/text_primary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/chipVoiceService"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="● ভয়েস লিসেনিং: বন্ধ"
+                android:textColor="@color/status_amber"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/chipFloatingOrb"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="✨ ফ্লোটিং বাবল"
+                android:textColor="@color/neon_cyan"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Glowing AI Orb -->
+    <FrameLayout
+        android:id="@+id/orbContainer"
+        android:layout_width="136dp"
+        android:layout_height="136dp"
+        android:layout_marginTop="6dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusScroll">
+
+        <View
+            android:id="@+id/orbGlowView"
+            android:layout_width="136dp"
+            android:layout_height="136dp"
+            android:background="@drawable/orb_glow" />
+
+        <View
+            android:id="@+id/orbCoreView"
+            android:layout_width="78dp"
+            android:layout_height="78dp"
+            android:layout_gravity="center"
+            android:background="@drawable/orb_core" />
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:src="@drawable/ic_mic"
+            android:contentDescription="Tap to Talk" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/tvOrbStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="অরব-এ ট্যাপ করুন অথবা 'অণু' বলে ডাকুন"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/orbContainer" />
+
+    <!-- চ্যাট মেসেজ লিস্ট -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvChat"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:clipToPadding="false"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        app:layout_constraintBottom_toTopOf="@id/quickCommandsScroll"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvOrbStatus" />
+
+    <!-- কুইক অ্যাকশন শর্টকাট -->
+    <HorizontalScrollView
+        android:id="@+id/quickCommandsScroll"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="14dp"
+        android:paddingBottom="6dp"
+        android:scrollbars="none"
+        app:layout_constraintBottom_toTopOf="@id/inputBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/quickWifi"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="7dp"
+                android:text="Wi-Fi চালু"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/quickFlash"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="7dp"
+                android:text="ফ্ল্যাশলাইট জ্বালাও"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/quickYoutube"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="7dp"
+                android:text="YouTube খোলো"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/quickTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_glass"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="7dp"
+                android:text="এখন কয়টা বাজে?"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- বটম ইনপুট বার -->
+    <LinearLayout
+        android:id="@+id/inputBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_input_bar"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <ImageButton
+            android:id="@+id/btnMicInput"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/orb_core"
+            android:contentDescription="কথা বলুন"
+            android:padding="9dp"
+            android:src="@drawable/ic_mic" />
+
+        <EditText
+            android:id="@+id/etCommand"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:hint="অণুকে কিছু বলুন বা লিখুন..."
+            android:imeOptions="actionSend"
+            android:inputType="text"
+            android:maxLines="3"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="14sp" />
+
+        <ImageButton
+            android:id="@+id/btnSend"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:backgroundTint="@color/neon_cyan"
+            android:background="@drawable/orb_core"
+            android:contentDescription="পাঠান"
+            android:padding="9dp"
+            android:src="@drawable/ic_send" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>
+```
+
+#### খ) চ্যাট বাবল লেআউট (`item_chat_anu.xml` & `item_chat_user.xml`)
+
+**`res/layout/item_chat_anu.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="start"
+    android:paddingVertical="5dp">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxWidth="300dp"
+        android:background="@drawable/bg_bubble_anu"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Anu"
+            android:textColor="@color/neon_cyan"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>
+```
+
+**`res/layout/item_chat_user.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="end"
+    android:paddingVertical="5dp">
+
+    <TextView
+        android:id="@+id/tvMessage"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxWidth="290dp"
+        android:background="@drawable/bg_bubble_user"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp" />
+</LinearLayout>
+```
+
+#### গ) ডায়ালগ এবং ভাসমান ওভারলে লেআউট
+
+**`res/layout/dialog_teach_skill.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="অণুকে নতুন কাজ শেখান"
+        android:textColor="@color/neon_cyan"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/etTriggerPhrase"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:hint="আপনি যা বলবেন (যেমন: বাড়ি যাচ্ছি)"
+        android:textColor="@color/text_primary" />
+
+    <EditText
+        android:id="@+id/etActionScript"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="কাজ কোড (যেমন: WIFI_OFF;DATA_ON;FLASH_OFF)"
+        android:textColor="@color/text_primary" />
+
+    <EditText
+        android:id="@+id/etReplyText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="অণু যা বলবে (যেমন: সাবধানে বাড়ি যেও)"
+        android:textColor="@color/text_primary" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="সমর্থিত কোড: WIFI_ON, WIFI_OFF, DATA_ON, DATA_OFF, FLASH_ON, FLASH_OFF"
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp" />
+</LinearLayout>
+```
+
+**`res/layout/dialog_permissions.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="সিস্টেম ও অফলাইন AI সেটআপ"
+        android:textColor="@color/neon_cyan"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/btnPermShizuku"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="১. Shizuku পারমিশন কানেক্ট করুন" />
+
+    <Button
+        android:id="@+id/btnPermAccessibility"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="২. Accessibility চালু করুন (Shizuku ছাড়া কাজের জন্য)" />
+
+    <Button
+        android:id="@+id/btnPermOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="৩. Floating Overlay পারমিশন দিন" />
+
+    <Button
+        android:id="@+id/btnImportLlm"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="৪. অফলাইন AI মডেল (.task) সিলেক্ট করুন" />
+</LinearLayout>
+```
+
+**`res/layout/overlay_floating_orb.xml`**
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="64dp"
+    android:layout_height="64dp">
+
+    <View
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:background="@drawable/orb_glow" />
+
+    <View
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="center"
+        android:background="@drawable/orb_core" />
+
+    <ImageView
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_gravity="center"
+        android:src="@drawable/ic_mic"
+        android:contentDescription="Anu Bubble" />
+</FrameLayout>
+```
+
+---
+
+### ৫. পূর্ণাঙ্গ জাভা ক্লাসসমূহ
+
+#### ক) `app/AnuApplication.java`
+```java
+package com.herabarman.anuai.app;
+
+import android.app.Application;
+
+public class AnuApplication extends Application {
+    @Override
+    public void onCreate() {
+        super.onCreate();
+    }
+}
+```
+
+#### খ) রিয়েল-টাইম ইভেন্ট বাস: `core/bus/AnuEventBus.java`
+ব্যাকগ্রাউন্ড সার্ভিস আর মেইন UI-এর মধ্যে লাইভ চ্যাট ও স্ট্যাটাস আদান-প্রদানের জন্য:
+
+```java
+package com.herabarman.anuai.core.bus;
+
+import android.os.Handler;
+import android.os.Looper;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+public final class AnuEventBus {
+
+    public interface Listener {
+        void onUserSpoke(String text);
+        void onAnuReplied(String text);
+        void onStateChanged(String statusText, boolean active);
+    }
+
+    private static final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    public static void register(Listener l) {
+        listeners.addIfAbsent(l);
+    }
+
+    public static void unregister(Listener l) {
+        listeners.remove(l);
+    }
+
+    public static void postUserSpoke(String text) {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onUserSpoke(text);
+        });
+    }
+
+    public static void postAnuReplied(String text) {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onAnuReplied(text);
+        });
+    }
+
+    public static void postState(String status, boolean active) {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onStateChanged(status, active);
+        });
+    }
+}
+```
+
+#### গ) চ্যাট মডেল ও অ্যাডাপ্টার (`ui/model/ChatMessage.java` & `ui/adapter/ChatAdapter.java`)
+
+**`ui/model/ChatMessage.java`**
+```java
+package com.herabarman.anuai.ui.model;
+
+public class ChatMessage {
+    public final String text;
+    public final boolean isUser;
+
+    public ChatMessage(String text, boolean isUser) {
+        this.text = text;
+        this.isUser = isUser;
+    }
+}
+```
+
+**`ui/adapter/ChatAdapter.java`**
+```java
+package com.herabarman.anuai.ui.adapter;
+
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.RecyclerView;
+import com.herabarman.anuai.R;
+import com.herabarman.anuai.ui.model.ChatMessage;
+import java.util.List;
+
+public class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.Holder> {
+
+    private static final int TYPE_USER = 1;
+    private static final int TYPE_ANU = 2;
+    private final List<ChatMessage> messages;
+
+    public ChatAdapter(List<ChatMessage> messages) {
+        this.messages = messages;
+    }
+
+    @Override
+    public int getItemViewType(int position) {
+        return messages.get(position).isUser ? TYPE_USER : TYPE_ANU;
+    }
+
+    @NonNull
+    @Override
+    public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        int layout = (viewType == TYPE_USER) ? R.layout.item_chat_user : R.layout.item_chat_anu;
+        View v = LayoutInflater.from(parent.getContext()).inflate(layout, parent, false);
+        return new Holder(v);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull Holder holder, int position) {
+        holder.tvMessage.setText(messages.get(position).text);
+    }
+
+    @Override
+    public int getItemCount() {
+        return messages.size();
+    }
+
+    static class Holder extends RecyclerView.ViewHolder {
+        final TextView tvMessage;
+        Holder(@NonNull View itemView) {
+            super(itemView);
+            tvMessage = itemView.findViewById(R.id.tvMessage);
+        }
+    }
+}
+```
+
+#### ঘ) আপডেটেড `ai/llm/LocalLlmEngine.java` (ফাইল পিকার থেকে `.task` মডেল ইমপোর্ট সহ)
+```java
+package com.herabarman.anuai.ai.llm;
+
+import android.content.Context;
+import android.net.Uri;
+import com.google.mediapipe.tasks.genai.llminference.LlmInference;
+import com.herabarman.anuai.core.config.AppConstants;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.List;
+
+public class LocalLlmEngine {
+
+    private LlmInference llmInference;
+    private boolean modelLoaded = false;
+
+    public void init(Context context) {
+        File modelFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
+        if (!modelFile.exists()) {
+            modelLoaded = false;
+            return;
+        }
+        try {
+            LlmInference.LlmInferenceOptions options = LlmInference.LlmInferenceOptions.builder()
+                    .setModelPath(modelFile.getAbsolutePath())
+                    .setMaxTokens(512)
+                    .build();
+            llmInference = LlmInference.createFromOptions(context, options);
+            modelLoaded = true;
+        } catch (Exception e) {
+            modelLoaded = false;
+        }
+    }
+
+    public boolean importModelFromUri(Context context, Uri uri) {
+        File outFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
+        try (InputStream in = context.getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(outFile)) {
+            if (in == null) return false;
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) > 0) {
+                out.write(buf, 0, len);
+            }
+            init(context);
+            return modelLoaded;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean isModelLoaded() {
+        return modelLoaded;
+    }
+
+    public String chat(String userMessage, List<String> userMemories) {
+        if (!modelLoaded || llmInference == null) {
+            return "আমি অনু। তোমার কথা শুনে ভালো লাগছে! অফলাইন AI মডেল (.task) সেটআপ মেনু থেকে যোগ করলে আমি আরও গভীরভাবে সব বিষয়ে গল্প ও উত্তর দিতে পারবো।";
+        }
+
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("You are Anu (also called Anamika or Maya), a warm, caring, intelligent female personal AI assistant on Android. ");
+        prompt.append("Reply concisely in natural Bengali (or English if asked in English).\n");
+
+        if (userMemories != null && !userMemories.isEmpty()) {
+            prompt.append("User facts you learned:\n");
+            for (String m : userMemories) {
+                prompt.append("- ").append(m).append("\n");
+            }
+        }
+        prompt.append("User: ").append(userMessage).append("\nAnu:");
+
+        try {
+            return llmInference.generateResponse(prompt.toString());
+        } catch (Exception e) {
+            return "দুঃখিত, উত্তর তৈরি করতে সমস্যা হয়েছে।";
+        }
+    }
+}
+```
+
+#### ঙ) আপডেটেড `ai/brain/AnuBrain.java` (সময়, ভয়েস-টিচিং ও সব অ্যাকশন সহ)
+```java
+package com.herabarman.anuai.ai.brain;
+
+import android.content.Context;
+import com.herabarman.anuai.ai.llm.LocalLlmEngine;
+import com.herabarman.anuai.ai.memory.SelfLearningEngine;
+import com.herabarman.anuai.automation.system.DeviceActionHelper;
+import com.herabarman.anuai.core.hybrid.HybridControlManager;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+public class AnuBrain {
+
+    private final Context context;
+    private final HybridControlManager controlManager;
+    private final SelfLearningEngine memory;
+    private final LocalLlmEngine llm;
+
+    public AnuBrain(Context context) {
+        this.context = context.getApplicationContext();
+        this.controlManager = new HybridControlManager(this.context);
+        this.memory = new SelfLearningEngine(this.context);
+        this.llm = new LocalLlmEngine();
+        new Thread(() -> this.llm.init(this.context)).start();
+    }
+
+    public String processInput(String input) {
+        if (input == null || input.trim().isEmpty()) {
+            return "হ্যাঁ বলো, আমি শুনছি।";
+        }
+
+        String lower = input.toLowerCase(Locale.ROOT).trim();
+
+        // ১. কথা দিয়ে মনে রাখা ("মনে রাখো আমার নাম হীরা")
+        if (lower.startsWith("মনে রাখো") || lower.startsWith("remember that")) {
+            String fact = input.replaceFirst("(?i)(মনে রাখো|remember that)", "").trim();
+            memory.rememberFact(fact);
+            return "মনে রাখলাম: " + fact;
+        }
+
+        // ২. শেখানো স্কিল চেক করা
+        String[] skill = memory.findLearnedSkill(lower);
+        if (skill != null) {
+            executeScript(skill[0]);
+            return skill[1];
+        }
+
+        // ৩. সময় ও তারিখ
+        if (lower.contains("time") || lower.contains("কয়টা বাজে") || lower.contains("সময়")) {
+            String time = new SimpleDateFormat("hh:mm a", Locale.getDefault()).format(new Date());
+            return "এখন সময় " + time + "।";
+        }
+
+        // ৪. কুইক সিস্টেম কমান্ড
+        if (lower.contains("wifi") || lower.contains("ওয়াইফাই")) {
+            boolean on = lower.contains("on") || lower.contains("চালু") || lower.contains("অন");
+            return controlManager.setWifi(on);
+        }
+
+        if (lower.contains("data") || lower.contains("ডাটা") || lower.contains("নেট")) {
+            boolean on = lower.contains("on") || lower.contains("চালু") || lower.contains("অন");
+            return controlManager.setMobileData(on);
+        }
+
+        if (lower.contains("bluetooth") || lower.contains("ব্লুটুথ")) {
+            boolean on = lower.contains("on") || lower.contains("চালু") || lower.contains("অন");
+            return controlManager.setBluetooth(on);
+        }
+
+        if (lower.contains("flash") || lower.contains("torch") || lower.contains("ফ্ল্যাশ") || lower.contains("লাইট") || lower.contains("টর্চ")) {
+            boolean off = lower.contains("off") || lower.contains("বন্ধ") || lower.contains("অফ") || lower.contains("নিভাও");
+            return DeviceActionHelper.toggleFlashlight(context, !off);
+        }
+
+        if (lower.contains("volume") || lower.contains("সাউন্ড") || lower.contains("আওয়াজ")) {
+            boolean up = lower.contains("up") || lower.contains("বাড়াও") || lower.contains("বেশি");
+            return DeviceActionHelper.adjustVolume(context, up);
+        }
+
+        if (lower.contains("home") || lower.contains("হোম")) {
+            return controlManager.goHome();
+        }
+
+        if (lower.contains("back") || lower.contains("ব্যাক") || lower.contains("পেছনে")) {
+            return controlManager.goBack();
+        }
+
+        if (lower.startsWith("open ") || lower.contains("খোলো") || lower.contains("ওপেন")) {
+            String appName = lower.replace("open", "").replace("খোলো", "").replace("ওপেন", "").trim();
+            return DeviceActionHelper.openAppByName(context, appName);
+        }
+
+        if (lower.startsWith("click ") || lower.contains("ক্লিক")) {
+            String target = input.replaceAll("(?i)(click|ক্লিক করো|ক্লিক)", "").trim();
+            return controlManager.clickTextOnScreen(target);
+        }
+
+        if (lower.contains("কেমন আছো") || lower.contains("how are you")) {
+            return "আমি খুব ভালো আছি! তুমি কেমন আছো? বলো আজ তোমার কী সাহায্য করবো?";
+        }
+
+        // ৫. অফলাইন AI কথোপকথন
+        return llm.chat(input, memory.getRecentMemories(10));
+    }
+
+    private void executeScript(String script) {
+        if (script == null) return;
+        for (String act : script.split(";")) {
+            switch (act.trim()) {
+                case "WIFI_OFF": controlManager.setWifi(false); break;
+                case "WIFI_ON": controlManager.setWifi(true); break;
+                case "DATA_ON": controlManager.setMobileData(true); break;
+                case "DATA_OFF": controlManager.setMobileData(false); break;
+                case "FLASH_ON": DeviceActionHelper.toggleFlashlight(context, true); break;
+                case "FLASH_OFF": DeviceActionHelper.toggleFlashlight(context, false); break;
+            }
+        }
+    }
+
+    public SelfLearningEngine getMemory() { return memory; }
+    public LocalLlmEngine getLlm() { return llm; }
+}
+```
+
+#### চ) ফ্লোটিং বাবল ওভারলে সার্ভিস: `service/FloatingOrbService.java`
+অ্যাপ বন্ধ থাকলেও স্ক্রিনের পাশে ভাসমান Glowing Orb দেখাবে, ড্র্যাগ করে সরানো যাবে এবং ট্যাপ করলে `AnuAssistantService` বা `MainActivity` ওপেন করবে:
+
+```java
+package com.herabarman.anuai.service;
+
+import android.app.Service;
+import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.os.IBinder;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import com.herabarman.anuai.R;
+import com.herabarman.anuai.ui.MainActivity;
+
+public class FloatingOrbService extends Service {
+
+    private WindowManager windowManager;
+    private View orbView;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        orbView = LayoutInflater.from(this).inflate(R.layout.overlay_floating_orb, null);
+
+        final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 40;
+        params.y = 320;
+
+        orbView.setOnTouchListener(new View.OnTouchListener() {
+            private int initialX, initialY;
+            private float initialTouchX, initialTouchY;
+            private long downTime;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downTime = System.currentTimeMillis();
+                        initialX = params.x;
+                        initialY = params.y;
+                        initialTouchX = event.getRawX();
+                        initialTouchY = event.getRawY();
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE:
+                        params.x = initialX + (int) (event.getRawX() - initialTouchX);
+                        params.y = initialY + (int) (event.getRawY() - initialTouchY);
+                        windowManager.updateViewLayout(orbView, params);
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                        if (System.currentTimeMillis() - downTime < 200) {
+                            Intent i = new Intent(FloatingOrbService.this, MainActivity.class);
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                            startActivity(i);
+                        }
+                        return true;
+                }
+                return false;
+            }
+        });
+
+        windowManager.addView(orbView, params);
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (orbView != null && windowManager != null) {
+            windowManager.removeView(orbView);
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
+```
+
+#### ছ) বুট রিসিভার: `receiver/BootReceiver.java`
+```java
+package com.herabarman.anuai.receiver;
+
+import android.Manifest;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import androidx.core.content.ContextCompat;
+import com.herabarman.anuai.service.AnuAssistantService;
+
+public class BootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) {
+                ContextCompat.startForegroundService(context,
+                        new Intent(context, AnuAssistantService.class));
+            }
+        }
+    }
+}
+```
+
+#### জ) আপডেটেড `service/AnuAssistantService.java` (UI লাইভ চ্যাটের সাথে কানেক্টেড)
+```java
+package com.herabarman.anuai.service;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import androidx.core.app.NotificationCompat;
+import com.herabarman.anuai.ai.brain.AnuBrain;
+import com.herabarman.anuai.core.bus.AnuEventBus;
+import com.herabarman.anuai.core.config.AppConstants;
+import com.herabarman.anuai.voice.tts.FemaleVoiceManager;
+import com.herabarman.anuai.voice.wakeword.WakeWordMatcher;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class AnuAssistantService extends Service {
+
+    public static boolean isRunning = false;
+
+    private SpeechRecognizer speechRecognizer;
+    private Intent recognizerIntent;
+    private FemaleVoiceManager voiceManager;
+    private AnuBrain anuBrain;
+    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean awaitFollowUpCommand = false;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        isRunning = true;
+        createNotificationChannel();
+        startForegroundCompat();
+
+        voiceManager = new FemaleVoiceManager(this);
+        anuBrain = new AnuBrain(this);
+
+        setupOfflineSpeechRecognizer();
+        AnuEventBus.postState("অণু শুনছে... ('অণু/অনামিকা/মায়া' বলে ডাকুন)", true);
+        startListening();
+    }
+
+    private void startForegroundCompat() {
+        Notification notification = new NotificationCompat.Builder(this, AppConstants.CHANNEL_ID)
+                .setContentTitle("AnuAi সক্রিয় আছে")
+                .setContentText("অণু, অনামিকা বা মায়া বলে ডাকুন...")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setOngoing(true)
+                .build();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(AppConstants.NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        } else {
+            startForeground(AppConstants.NOTIFICATION_ID, notification);
+        }
+    }
+
+    private void setupOfflineSpeechRecognizer() {
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        recognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onPartialResults(Bundle partialResults) {}
+            @Override public void onEvent(int eventType, Bundle params) {}
+
+            @Override
+            public void onError(int error) {
+                mainHandler.postDelayed(() -> startListening(), 700);
+            }
+
+            @Override
+            public void onResults(Bundle results) {
+                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (matches != null && !matches.isEmpty()) {
+                    handleSpokenText(matches.get(0));
+                }
+                mainHandler.postDelayed(() -> startListening(), 500);
+            }
+        });
+    }
+
+    private void handleSpokenText(String text) {
+        WakeWordMatcher.MatchResult match = WakeWordMatcher.check(text);
+
+        if (match.woken) {
+            AnuEventBus.postUserSpoke(text);
+            if (match.remainingCommand.isEmpty()) {
+                awaitFollowUpCommand = true;
+                String reply = "হ্যাঁ বলো, আমি শুনছি।";
+                AnuEventBus.postAnuReplied(reply);
+                voiceManager.speak(reply);
+            } else {
+                awaitFollowUpCommand = false;
+                executeWithAi(match.remainingCommand);
+            }
+        } else if (awaitFollowUpCommand) {
+            awaitFollowUpCommand = false;
+            AnuEventBus.postUserSpoke(text);
+            executeWithAi(text);
+        }
+    }
+
+    private void executeWithAi(String command) {
+        aiExecutor.execute(() -> {
+            String reply = anuBrain.processInput(command);
+            AnuEventBus.postAnuReplied(reply);
+            mainHandler.post(() -> voiceManager.speak(reply));
+        });
+    }
+
+    private void startLis

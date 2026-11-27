@@ -1,0 +1,6 @@
+{
+  "name": "Anu",
+  "description": "Offline personal female voice assistant for Android with Shizuku and Accessibility hybrid device control, self-learning SQLite memory, audio-reactive orb, floating bubble, and local MediaPipe LLM support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
