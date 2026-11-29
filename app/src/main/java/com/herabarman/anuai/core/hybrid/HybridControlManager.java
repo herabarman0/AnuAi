@@ -226,9 +226,11 @@ public class HybridControlManager {
     public String scroll(boolean down, boolean en) {
         AnuAccessibilityService acc = AnuAccessibilityService.getInstance();
         if (acc != null) {
-            acc.scrollScreen(down);
-            return en ? (down ? "Scrolled down." : "Scrolled up.")
-                    : (down ? "নিচে স্ক্রল করেছি।" : "উপরে স্ক্রল করেছি।");
+            if (acc.scrollScreen(down)) {
+                return en ? (down ? "Scrolled down." : "Scrolled up.")
+                        : (down ? "নিচে স্ক্রল করেছি।" : "উপরে স্ক্রল করেছি।");
+            }
+            return en ? "Could not scroll this screen." : "এই স্ক্রিনটি স্ক্রল করা যায়নি।";
         }
         return en ? "Enable Accessibility in Settings to scroll."
                 : "স্ক্রল করতে সেটিংস থেকে Accessibility চালু করুন।";

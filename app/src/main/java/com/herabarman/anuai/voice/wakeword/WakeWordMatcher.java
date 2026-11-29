@@ -28,7 +28,7 @@ public class WakeWordMatcher {
         String lower = trimmed.toLowerCase(Locale.ROOT);
 
         for (String wake : AppConstants.WAKE_WORDS) {
-            Pattern p = Pattern.compile("(^|\\s)" + Pattern.quote(wake) + "(?:কে)?($|[\\s,।!?:\\-]+)");
+            Pattern p = Pattern.compile("(^|\\s)" + Pattern.quote(wake) + "(?:কে|রে|জি)?($|[\\s,।!?:\\-]+)");
             Matcher m = p.matcher(lower);
             if (m.find()) {
                 int endIdx = Math.min(trimmed.length(), m.end());

@@ -53,7 +53,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     private AnuBrain brain;
     private FemaleVoiceManager localVoice;
     private OfflineSpeechEngine directSpeech;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private final List<ChatMessage> chatList = new ArrayList<>();
     private ChatAdapter chatAdapter;
@@ -95,12 +95,25 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         AnuEventBus.register(this);
 
         brain = new AnuBrain(this);
-        localVoice = new FemaleVoiceManager(this);
 
         initViews();
-        initDirectSpeech();
         refreshUiState();
-        requestEssentialPermissions();
+
+        View root = findViewById(R.id.rootLayout);
+        root.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (localVoice == null) {
+                localVoice = new FemaleVoiceManager(this);
+            }
+            if (directSpeech == null) {
+                initDirectSpeech();
+            }
+        });
+        root.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                requestEssentialPermissions();
+            }
+        }, 450L);
 
         if (chatList.isEmpty()) {
             boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
@@ -137,23 +150,34 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             boolean imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
             imeCurrentlyVisible = imeVisible;
 
-            topBar.setPadding(
-                    topBar.getPaddingLeft(),
-                    sysBars.top + dp(10),
-                    topBar.getPaddingRight(),
-                    topBar.getPaddingBottom()
-            );
-            v.setPadding(sysBars.left, 0, sysBars.right, sysBars.bottom);
-
-            if (orbContainer != null) {
-                orbContainer.setVisibility(imeVisible ? View.GONE : View.VISIBLE);
+            int desiredTop = sysBars.top + dp(10);
+            if (topBar.getPaddingTop() != desiredTop) {
+                topBar.setPadding(
+                        topBar.getPaddingLeft(),
+                        desiredTop,
+                        topBar.getPaddingRight(),
+                        topBar.getPaddingBottom()
+                );
             }
-            if (tvOrbStatus != null) {
-                tvOrbStatus.setVisibility(imeVisible ? View.GONE : View.VISIBLE);
+            if (v.getPaddingLeft() != sysBars.left
+                    || v.getPaddingRight() != sysBars.right
+                    || v.getPaddingBottom() != sysBars.bottom) {
+                v.setPadding(sysBars.left, 0, sysBars.right, sysBars.bottom);
+            }
+
+            int orbVis = imeVisible ? View.GONE : View.VISIBLE;
+            if (orbContainer != null && orbContainer.getVisibility() != orbVis) {
+                orbContainer.setVisibility(orbVis);
+            }
+            if (tvOrbStatus != null && tvOrbStatus.getVisibility() != orbVis) {
+                tvOrbStatus.setVisibility(orbVis);
             }
             if (bannerEnableControl != null) {
                 boolean accOn = AnuAccessibilityService.isConnected();
-                bannerEnableControl.setVisibility((imeVisible || accOn) ? View.GONE : View.VISIBLE);
+                int bannerVis = (imeVisible || accOn) ? View.GONE : View.VISIBLE;
+                if (bannerEnableControl.getVisibility() != bannerVis) {
+                    bannerEnableControl.setVisibility(bannerVis);
+                }
             }
             if (imeVisible && rvChat != null && !chatList.isEmpty()) {
                 rvChat.post(() -> rvChat.scrollToPosition(chatList.size() - 1));
@@ -347,6 +371,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         stopAllSpeaking();
         AnuEventBus.postPauseBackgroundListening(true);
 
+        if (directSpeech == null) {
+            initDirectSpeech();
+        }
         if (directSpeech != null && directSpeech.isAvailable()) {
             isListeningNow = true;
             boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
@@ -358,7 +385,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
                 if (!isFinishing() && directSpeech != null && isListeningNow) {
                     directSpeech.startOnce(false);
                 }
-            }, AnuAssistantService.isRunning ? 220L : 40L);
+            }, AnuAssistantService.isRunning ? 90L : 20L);
         } else {
             launchSystemSpeechDialogFallback();
         }
@@ -398,7 +425,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             runOnUiThread(() -> {
                 appendAnuMessage(reply);
                 resetOrbToIdle();
-                if (!stopSpeechOnly) {
+                if (!stopSpeechOnly && localVoice != null) {
                     localVoice.speak(reply);
                 }
                 refreshUiState();
@@ -573,19 +600,32 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     }
 
     private void requestEssentialPermissions() {
-        List<String> perms = new ArrayList<>();
-        perms.add(Manifest.permission.RECORD_AUDIO);
-        perms.add(Manifest.permission.CALL_PHONE);
-        perms.add(Manifest.permission.READ_CONTACTS);
-        perms.add(Manifest.permission.READ_CALL_LOG);
-        perms.add(Manifest.permission.CAMERA);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS);
+        List<String> needed = new ArrayList<>();
+        String[] candidates = {
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.READ_CALL_LOG,
+                Manifest.permission.CAMERA
+        };
+        for (String perm : candidates) {
+            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(perm);
+            }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            perms.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
         }
-        ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), 200);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), 200);
+        }
     }
 
     private int dp(int value) {

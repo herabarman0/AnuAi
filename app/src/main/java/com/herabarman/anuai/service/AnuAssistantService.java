@@ -32,9 +32,11 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
     private OfflineSpeechEngine speechEngine;
     private FemaleVoiceManager voiceManager;
     private AnuBrain anuBrain;
-    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService aiExecutor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean awaitFollowUpCommand = false;
+    private long activeConversationUntilMs = 0L;
+    private static final long CONVERSATION_WINDOW_MS = 30000L;
     private boolean foregroundMicLock = false;
 
     private final Runnable resumeListeningRunnable = () -> {
@@ -112,6 +114,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
                 return START_STICKY;
             }
             awaitFollowUpCommand = true;
+            activeConversationUntilMs = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
             mainHandler.removeCallbacks(resumeListeningRunnable);
             mainHandler.postDelayed(() -> {
                 if (speechEngine != null && speechEngine.isAvailable() && !foregroundMicLock) {
@@ -120,7 +123,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
                     awaitFollowUpCommand = false;
                     openMainAutoListenFallback();
                 }
-            }, 220L);
+            }, 120L);
         }
         return START_STICKY;
     }
@@ -166,8 +169,10 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
         }
 
         WakeWordMatcher.MatchResult match = WakeWordMatcher.check(text);
+        boolean inFollowUpWindow = System.currentTimeMillis() <= activeConversationUntilMs;
 
         if (match.woken) {
+            activeConversationUntilMs = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
             AnuEventBus.postUserSpoke(text);
             if (match.remainingCommand.isEmpty()) {
                 awaitFollowUpCommand = true;
@@ -179,8 +184,9 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
                 awaitFollowUpCommand = false;
                 executeWithAi(match.remainingCommand);
             }
-        } else if (awaitFollowUpCommand) {
+        } else if (awaitFollowUpCommand || inFollowUpWindow || AnuBrain.isDirectDeviceControlCommand(text)) {
             awaitFollowUpCommand = false;
+            activeConversationUntilMs = System.currentTimeMillis() + CONVERSATION_WINDOW_MS;
             AnuEventBus.postUserSpoke(text);
             executeWithAi(text);
         }
@@ -237,7 +243,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
         if (pause) {
             if (speechEngine != null) speechEngine.pause();
         } else {
-            mainHandler.postDelayed(resumeListeningRunnable, 450L);
+            mainHandler.postDelayed(resumeListeningRunnable, 200L);
         }
     }
 
@@ -251,7 +257,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
         if (speaking) {
             if (speechEngine != null) speechEngine.pause();
         } else if (isRunning && !foregroundMicLock) {
-            mainHandler.postDelayed(resumeListeningRunnable, 500L);
+            mainHandler.postDelayed(resumeListeningRunnable, 250L);
         }
     }
 

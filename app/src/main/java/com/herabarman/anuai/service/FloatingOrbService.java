@@ -72,6 +72,7 @@ public class FloatingOrbService extends Service {
                             } else {
                                 Intent i = new Intent(FloatingOrbService.this, MainActivity.class);
                                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                i.putExtra(AnuAssistantService.EXTRA_AUTO_LISTEN, true);
                                 startActivity(i);
                             }
                         }

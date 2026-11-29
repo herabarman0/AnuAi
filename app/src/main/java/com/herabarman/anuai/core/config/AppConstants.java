@@ -10,7 +10,7 @@ public final class AppConstants {
     public static final String[] WAKE_WORDS = {
         "anamika", "অনামিকা", "আনামিকা", "onamika",
         "maya", "মায়া", "মায়া", "maiya",
-        "anu", "অণু", "অনু", "আনু", "annu"
+        "anu", "অণু", "অনু", "আনু", "অন্নু", "অনুয়া", "অনুয়া", "annu", "anuu"
     };
 
     // অফলাইন AI মডেল ফাইল নাম (অ্যাপের প্রাইভেট ফাইল ডিরেক্টরিতে সংরক্ষিত হবে)

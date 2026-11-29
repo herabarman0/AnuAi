@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.herabarman.anuai.ai.brain.AnuBrain;
 import com.herabarman.anuai.ai.llm.OfflineModelManager;
 import com.herabarman.anuai.automation.system.DeviceActionHelper;
 import com.herabarman.anuai.voice.tts.FemaleVoiceManager;
@@ -142,5 +143,64 @@ public class AnuBrainHelpersTest {
             assertFalse(item.id.trim().isEmpty());
             assertTrue(ids.add(item.id));
         }
+    }
+
+    @Test
+    public void callIntentIgnoresPastTenseQuestionsAndInvalidTargets() {
+        AnuBrain.ParsedIntent past = AnuBrain.analyzeIntent("আমি আগে রহিমকে কল করেছিলাম");
+        assertEquals(AnuBrain.IntentType.CHAT, past.type);
+
+        AnuBrain.ParsedIntent question = AnuBrain.analyzeIntent("তুমি কি কল করতে পারো?");
+        assertEquals(AnuBrain.IntentType.CHAT, question.type);
+
+        AnuBrain.ParsedIntent negated = AnuBrain.analyzeIntent("রহিমকে কল করো না");
+        assertEquals(AnuBrain.IntentType.CHAT, negated.type);
+
+        AnuBrain.ParsedIntent selfPronoun = AnuBrain.analyzeIntent("আমাকে কল করো");
+        assertEquals(AnuBrain.IntentType.CALL_CONTACT, selfPronoun.type);
+        assertEquals("", selfPronoun.target);
+
+        AnuBrain.ParsedIntent valid = AnuBrain.analyzeIntent("রহিমকে একটু কল দাও");
+        assertEquals(AnuBrain.IntentType.CALL_CONTACT, valid.type);
+        assertEquals("রহিম", valid.target);
+    }
+
+    @Test
+    public void youtubeIntentSeparatesOpenChatClickAndSearch() {
+        AnuBrain.ParsedIntent openOnly = AnuBrain.analyzeIntent("ইউটিউব খুলে দাও");
+        assertEquals(AnuBrain.IntentType.OPEN_APP, openOnly.type);
+        assertEquals("youtube", openOnly.target);
+
+        AnuBrain.ParsedIntent aboutQuestion = AnuBrain.analyzeIntent("ইউটিউব নিয়ে কিছু বলো");
+        assertEquals(AnuBrain.IntentType.CHAT, aboutQuestion.type);
+
+        AnuBrain.ParsedIntent singQuestion = AnuBrain.analyzeIntent("তুমি কি গান গাইতে পারো?");
+        assertEquals(AnuBrain.IntentType.CHAT, singQuestion.type);
+
+        AnuBrain.ParsedIntent clickFirst = AnuBrain.analyzeIntent("ইউটিউবে প্রথম ভিডিওটা ক্লিক করো");
+        assertEquals(AnuBrain.IntentType.CLICK_SCREEN, clickFirst.type);
+        assertEquals("প্রথম", clickFirst.target);
+
+        AnuBrain.ParsedIntent playSong = AnuBrain.analyzeIntent("অরিজিৎ সিং এর গান শোনাও");
+        assertEquals(AnuBrain.IntentType.PLAY_MEDIA, playSong.type);
+        assertTrue(playSong.target.contains("অরিজিৎ সিং"));
+    }
+
+    @Test
+    public void facebookScrollAndWordBoundariesWorkAccurately() {
+        AnuBrain.ParsedIntent fbScroll = AnuBrain.analyzeIntent("ফেসবুকে নিচে স্ক্রল করো");
+        assertEquals(AnuBrain.IntentType.SCROLL_OR_SWIPE, fbScroll.type);
+        assertTrue(fbScroll.flag);
+
+        AnuBrain.ParsedIntent instagramOpen = AnuBrain.analyzeIntent("open instagram");
+        assertEquals(AnuBrain.IntentType.OPEN_APP, instagramOpen.type);
+        assertEquals("instagram", instagramOpen.target);
+
+        AnuBrain.ParsedIntent backgroundChat = AnuBrain.analyzeIntent("ব্যাকগ্রাউন্ড কালার কেমন");
+        assertEquals(AnuBrain.IntentType.CHAT, backgroundChat.type);
+
+        assertTrue(AnuBrain.isDirectDeviceControlCommand("নিচে স্ক্রল করো"));
+        assertTrue(AnuBrain.isDirectDeviceControlCommand("ব্যাক করো"));
+        assertFalse(AnuBrain.isDirectDeviceControlCommand("আজকের আবহাওয়া কেমন"));
     }
 }

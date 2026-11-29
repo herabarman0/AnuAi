@@ -17,7 +17,8 @@ import java.util.ArrayList;
 
 public class OfflineSpeechEngine {
 
-    private static final long READY_TIMEOUT_MS = 1800L;
+    private static final long READY_TIMEOUT_MS = 1500L;
+    private static final long CONTINUOUS_STALE_TIMEOUT_MS = 11000L;
     private static final long QUICK_ABORT_WINDOW_MS = 700L;
 
     public interface Callback {
@@ -44,6 +45,7 @@ public class OfflineSpeechEngine {
     private int consecutiveEngineErrors = 0;
 
     private final Runnable readyWatchdog = this::onReadyTimeout;
+    private final Runnable continuousStaleWatchdog = this::onContinuousStaleTimeout;
 
     public OfflineSpeechEngine(Context context, Callback callback) {
         this.context = context.getApplicationContext();
@@ -62,6 +64,17 @@ public class OfflineSpeechEngine {
                 callback.onAudioLevel(0f);
                 callback.onError(SpeechRecognizer.ERROR_CLIENT, false);
             }
+        }
+    }
+
+    private void onContinuousStaleTimeout() {
+        if (!isDestroyed && continuousMode) {
+            recreateRecognizer();
+            mainHandler.postDelayed(() -> {
+                if (!isDestroyed && continuousMode) {
+                    startOnce(true);
+                }
+            }, 150L);
         }
     }
 
@@ -114,6 +127,7 @@ public class OfflineSpeechEngine {
             @Override
             public void onError(int error) {
                 mainHandler.removeCallbacks(readyWatchdog);
+                mainHandler.removeCallbacks(continuousStaleWatchdog);
                 isListening = false;
                 abandonAudioFocus();
 
@@ -128,7 +142,7 @@ public class OfflineSpeechEngine {
                     consecutiveEngineErrors = 0;
                 }
 
-                boolean tooManyErrors = consecutiveEngineErrors >= 3;
+                boolean tooManyErrors = consecutiveEngineErrors >= 4;
                 boolean fatal = permissionMissing || (continuousMode && tooManyErrors);
 
                 if (callback != null) {
@@ -140,7 +154,7 @@ public class OfflineSpeechEngine {
                     if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
                         recreateRecognizer();
                     }
-                    long delay = noSpeech ? 550L : 1400L;
+                    long delay = noSpeech ? 150L : 550L;
                     mainHandler.postDelayed(() -> {
                         if (continuousMode && !isDestroyed) {
                             startOnce(true);
@@ -152,6 +166,7 @@ public class OfflineSpeechEngine {
             @Override
             public void onResults(Bundle results) {
                 mainHandler.removeCallbacks(readyWatchdog);
+                mainHandler.removeCallbacks(continuousStaleWatchdog);
                 isListening = false;
                 quickAbort = false;
                 consecutiveEngineErrors = 0;
@@ -171,7 +186,7 @@ public class OfflineSpeechEngine {
                         if (continuousMode && !isDestroyed) {
                             startOnce(true);
                         }
-                    }, 600L);
+                    }, 180L);
                 }
             }
         });
@@ -237,6 +252,9 @@ public class OfflineSpeechEngine {
         recognizerIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         recognizerIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         recognizerIntent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.getPackageName());
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 750L);
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600L);
 
         String langMode = AnuSettingsPrefs.getLanguageMode(context);
         if (AnuSettingsPrefs.LANG_EN.equals(langMode)) {
@@ -278,7 +296,7 @@ public class OfflineSpeechEngine {
                     speechRecognizer.cancel();
                 } catch (Exception ignored) {}
                 isListening = false;
-                mainHandler.postDelayed(this::safeStartListening, 220L);
+                mainHandler.postDelayed(this::safeStartListening, 110L);
             } else {
                 safeStartListening();
             }
@@ -291,13 +309,18 @@ public class OfflineSpeechEngine {
             readyReceived = false;
             quickAbort = false;
             listenStartMs = System.currentTimeMillis();
-            requestAudioFocus();
+            if (!continuousMode) {
+                requestAudioFocus();
+            }
             speechRecognizer.startListening(recognizerIntent);
             if (!continuousMode) {
                 mainHandler.postDelayed(readyWatchdog, READY_TIMEOUT_MS);
+            } else {
+                mainHandler.postDelayed(continuousStaleWatchdog, CONTINUOUS_STALE_TIMEOUT_MS);
             }
         } catch (Exception e) {
             mainHandler.removeCallbacks(readyWatchdog);
+            mainHandler.removeCallbacks(continuousStaleWatchdog);
             isListening = false;
             abandonAudioFocus();
             if (callback != null) callback.onError(SpeechRecognizer.ERROR_CLIENT, false);

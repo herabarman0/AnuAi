@@ -27,10 +27,18 @@ public class VoiceOrbView extends View {
     private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF arcBounds = new RectF();
 
+    private RadialGradient idleGlowShader;
+    private RadialGradient activeGlowShader;
+    private float cachedCx;
+    private float cachedCy;
+    private float cachedMaxRadius;
+    private boolean shadersReady = false;
+
     private Mode mode = Mode.IDLE;
     private float targetAudioLevel = 0f;
     private float smoothAudioLevel = 0f;
     private float phase = 0f;
+    private boolean firstDrawDone = false;
 
     private static final int BAR_COUNT = 44;
     private final float[] barLevels = new float[BAR_COUNT];
@@ -53,6 +61,7 @@ public class VoiceOrbView extends View {
     private void init() {
         ringPaint.setStyle(Paint.Style.STROKE);
         ringPaint.setStrokeWidth(2.5f);
+        ringPaint.setColor(Color.argb(48, 255, 255, 255));
 
         arcPaint.setStyle(Paint.Style.STROKE);
         arcPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -62,7 +71,55 @@ public class VoiceOrbView extends View {
         wavePaint.setStrokeWidth(4.5f);
     }
 
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0 || h <= 0) {
+            shadersReady = false;
+            return;
+        }
+        cachedCx = w / 2f;
+        cachedCy = h / 2f;
+        cachedMaxRadius = Math.min(w, h) / 2f;
+
+        float innerOrbRadius = cachedMaxRadius * 0.62f;
+        float arcRadius = innerOrbRadius + 14f;
+        arcBounds.set(cachedCx - arcRadius, cachedCy - arcRadius, cachedCx + arcRadius, cachedCy + arcRadius);
+
+        SweepGradient sweep = new SweepGradient(cachedCx, cachedCy,
+                new int[]{
+                        Color.TRANSPARENT,
+                        Color.parseColor("#60A5FA"),
+                        Color.parseColor("#818CF8"),
+                        Color.parseColor("#38BDF8"),
+                        Color.TRANSPARENT
+                },
+                new float[]{0f, 0.25f, 0.55f, 0.8f, 1f});
+        arcPaint.setShader(sweep);
+
+        idleGlowShader = new RadialGradient(cachedCx, cachedCy, cachedMaxRadius,
+                new int[]{
+                        Color.argb(65, 96, 165, 250),
+                        Color.argb(32, 99, 102, 241),
+                        Color.argb(0, 7, 9, 15)
+                },
+                new float[]{0.35f, 0.72f, 1f},
+                Shader.TileMode.CLAMP);
+
+        activeGlowShader = new RadialGradient(cachedCx, cachedCy, cachedMaxRadius,
+                new int[]{
+                        Color.argb(135, 96, 165, 250),
+                        Color.argb(67, 99, 102, 241),
+                        Color.argb(0, 7, 9, 15)
+                },
+                new float[]{0.35f, 0.72f, 1f},
+                Shader.TileMode.CLAMP);
+
+        shadersReady = true;
+    }
+
     public void setMode(Mode newMode) {
+        if (this.mode == newMode) return;
         this.mode = newMode;
         if (newMode == Mode.IDLE) {
             this.targetAudioLevel = 0f;
@@ -77,15 +134,13 @@ public class VoiceOrbView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float w = getWidth();
-        float h = getHeight();
-        if (w <= 0 || h <= 0) return;
+        if (!shadersReady || cachedMaxRadius <= 0) return;
 
-        float cx = w / 2f;
-        float cy = h / 2f;
-        float maxRadius = Math.min(w, h) / 2f;
+        float cx = cachedCx;
+        float cy = cachedCy;
+        float maxRadius = cachedMaxRadius;
 
-        float speed = (mode == Mode.IDLE) ? 0.025f : (mode == Mode.THINKING ? 0.09f : 0.06f);
+        float speed = (mode == Mode.IDLE) ? 0.03f : (mode == Mode.THINKING ? 0.09f : 0.06f);
         phase += speed;
         if (phase > Math.PI * 200f) phase = 0f;
 
@@ -99,36 +154,19 @@ public class VoiceOrbView extends View {
         }
         smoothAudioLevel += (target - smoothAudioLevel) * 0.22f;
 
-        // 1. Refined ambient sapphire aura
-        int glowAlpha = (mode == Mode.IDLE) ? 65 : 135;
-        int c1 = Color.argb(glowAlpha, 96, 165, 250);
-        int c2 = Color.argb(glowAlpha / 2, 99, 102, 241);
-        int c3 = Color.argb(0, 7, 9, 15);
-        float glowRadius = maxRadius * (0.86f + 0.14f * smoothAudioLevel);
-        glowPaint.setShader(new RadialGradient(cx, cy, glowRadius,
-                new int[]{c1, c2, c3},
-                new float[]{0.35f, 0.72f, 1f},
-                Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, glowRadius, glowPaint);
+        // 1. Refined ambient sapphire aura (scaled smoothly without allocating new shaders)
+        float glowScale = 0.86f + 0.14f * smoothAudioLevel;
+        glowPaint.setShader(mode == Mode.IDLE ? idleGlowShader : activeGlowShader);
+        canvas.save();
+        canvas.scale(glowScale, glowScale, cx, cy);
+        canvas.drawCircle(cx, cy, maxRadius, glowPaint);
+        canvas.restore();
 
         // 2. Subtle concentric orbital hairline ring
         float innerOrbRadius = maxRadius * 0.62f;
-        ringPaint.setColor(Color.argb(48, 255, 255, 255));
         canvas.drawCircle(cx, cy, innerOrbRadius + 8f, ringPaint);
 
         // 3. Smooth luminous sweep arc
-        float arcRadius = innerOrbRadius + 14f;
-        arcBounds.set(cx - arcRadius, cy - arcRadius, cx + arcRadius, cy + arcRadius);
-        SweepGradient sweep = new SweepGradient(cx, cy,
-                new int[]{
-                        Color.TRANSPARENT,
-                        Color.parseColor("#60A5FA"),
-                        Color.parseColor("#818CF8"),
-                        Color.parseColor("#38BDF8"),
-                        Color.TRANSPARENT
-                },
-                new float[]{0f, 0.25f, 0.55f, 0.8f, 1f});
-        arcPaint.setShader(sweep);
         arcPaint.setStrokeWidth(mode == Mode.IDLE ? 3f : 5f);
         canvas.save();
         canvas.rotate((float) Math.toDegrees(phase), cx, cy);
@@ -138,6 +176,7 @@ public class VoiceOrbView extends View {
         // 4. 44-bar circular audio-reactive spectrum
         float baseWaveRadius = innerOrbRadius + 22f;
         float maxBarLen = (maxRadius - baseWaveRadius) * 0.86f;
+        int barAlpha = (mode == Mode.IDLE) ? 75 : 210;
         for (int i = 0; i < BAR_COUNT; i++) {
             double angle = (2.0 * Math.PI * i) / BAR_COUNT;
             float harmonic = (float) (0.5 + 0.5 * Math.sin(phase * 3.0 + i * 0.55));
@@ -153,7 +192,6 @@ public class VoiceOrbView extends View {
             float ex = cx + (baseWaveRadius + len) * cos;
             float ey = cy + (baseWaveRadius + len) * sin;
 
-            int barAlpha = (mode == Mode.IDLE) ? 75 : 210;
             wavePaint.setColor((i % 3 == 0)
                     ? Color.argb(barAlpha, 96, 165, 250)
                     : (i % 3 == 1)
@@ -162,6 +200,15 @@ public class VoiceOrbView extends View {
             canvas.drawLine(sx, sy, ex, ey, wavePaint);
         }
 
-        postInvalidateOnAnimation();
+        if (isAttachedToWindow() && getWindowVisibility() == VISIBLE && isShown()) {
+            if (!firstDrawDone) {
+                firstDrawDone = true;
+                postInvalidateDelayed(120L);
+            } else if (mode == Mode.IDLE) {
+                postInvalidateDelayed(33L);
+            } else {
+                postInvalidateOnAnimation();
+            }
+        }
     }
 }

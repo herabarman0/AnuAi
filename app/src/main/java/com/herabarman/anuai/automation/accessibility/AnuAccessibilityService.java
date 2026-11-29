@@ -490,20 +490,25 @@ public class AnuAccessibilityService extends AccessibilityService {
         return null;
     }
 
-    // ডায়নামিক স্ক্রিন সাইজ অনুযায়ী স্ক্রল ও সোয়াইপ
+    // ডায়নামিক স্ক্রিন সাইজ অনুযায়ী স্ক্রল ও সোয়াইপ (Facebook/Chrome/Instagram-সহ সব অ্যাপে কাজ করে)
     public boolean scrollScreen(boolean down) {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root != null) {
-            AccessibilityNodeInfo scrollable = findScrollableNode(root);
-            if (scrollable != null) {
-                int action = down ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                        : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
-                if (scrollable.performAction(action)) {
-                    return true;
+        if (dispatchSwipe(down ? SwipeDir.UP : SwipeDir.DOWN)) {
+            return true;
+        }
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null) {
+                AccessibilityNodeInfo scrollable = findVerticalScrollableNode(root);
+                if (scrollable != null) {
+                    int action = down ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                            : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+                    if (scrollable.performAction(action)) {
+                        return true;
+                    }
                 }
             }
-        }
-        return dispatchSwipe(down ? SwipeDir.UP : SwipeDir.DOWN);
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public enum SwipeDir { UP, DOWN, LEFT, RIGHT }
@@ -516,12 +521,12 @@ public class AnuAccessibilityService extends AccessibilityService {
             Path path = new Path();
             switch (dir) {
                 case UP:
-                    path.moveTo(w * 0.5f, h * 0.76f);
-                    path.lineTo(w * 0.5f, h * 0.24f);
+                    path.moveTo(w * 0.5f, h * 0.74f);
+                    path.lineTo(w * 0.5f, h * 0.30f);
                     break;
                 case DOWN:
-                    path.moveTo(w * 0.5f, h * 0.24f);
-                    path.lineTo(w * 0.5f, h * 0.76f);
+                    path.moveTo(w * 0.5f, h * 0.30f);
+                    path.lineTo(w * 0.5f, h * 0.74f);
                     break;
                 case LEFT:
                     path.moveTo(w * 0.84f, h * 0.5f);
@@ -533,7 +538,7 @@ public class AnuAccessibilityService extends AccessibilityService {
                     break;
             }
             GestureDescription.Builder builder = new GestureDescription.Builder();
-            builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 320));
+            builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 240));
             return dispatchGesture(builder.build(), null, null);
         } catch (Throwable e) {
             return false;
@@ -609,17 +614,27 @@ public class AnuAccessibilityService extends AccessibilityService {
         } catch (Throwable ignored) {}
     }
 
-    private AccessibilityNodeInfo findScrollableNode(AccessibilityNodeInfo node) {
-        return findScrollableNodeDepth(node, 0);
+    private AccessibilityNodeInfo findVerticalScrollableNode(AccessibilityNodeInfo node) {
+        return findVerticalScrollableNodeDepth(node, 0);
     }
 
-    private AccessibilityNodeInfo findScrollableNodeDepth(AccessibilityNodeInfo node, int depth) {
+    private AccessibilityNodeInfo findVerticalScrollableNodeDepth(AccessibilityNodeInfo node, int depth) {
         if (node == null || depth > 28) return null;
         try {
-            if (node.isScrollable() && node.isVisibleToUser()) return node;
+            if (node.isScrollable() && node.isVisibleToUser()) {
+                CharSequence cls = node.getClassName();
+                String clsStr = cls != null ? cls.toString() : "";
+                if (!clsStr.contains("HorizontalScrollView") && !clsStr.contains("ViewPager")) {
+                    android.graphics.Rect bounds = new android.graphics.Rect();
+                    node.getBoundsInScreen(bounds);
+                    if (bounds.height() >= bounds.width() * 0.7f && bounds.height() > 250) {
+                        return node;
+                    }
+                }
+            }
             int count = node.getChildCount();
             for (int i = 0; i < count; i++) {
-                AccessibilityNodeInfo res = findScrollableNodeDepth(node.getChild(i), depth + 1);
+                AccessibilityNodeInfo res = findVerticalScrollableNodeDepth(node.getChild(i), depth + 1);
                 if (res != null) return res;
             }
         } catch (Throwable ignored) {}
