@@ -66,6 +66,19 @@ public class AnuAccessibilityService extends AccessibilityService {
         return instance != null;
     }
 
+    public static boolean isAccessibilitySettingEnabled(android.content.Context context) {
+        try {
+            String enabled = android.provider.Settings.Secure.getString(
+                    context.getContentResolver(),
+                    android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null) return false;
+            return enabled.contains(context.getPackageName() + "/" + AnuAccessibilityService.class.getName())
+                    || enabled.contains(context.getPackageName() + "/.automation.accessibility.AnuAccessibilityService");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -79,6 +92,13 @@ public class AnuAccessibilityService extends AccessibilityService {
     public void onInterrupt() {}
 
     @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        handler.removeCallbacksAndMessages(null);
+        instance = null;
+        return super.onUnbind(intent);
+    }
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
@@ -86,7 +106,11 @@ public class AnuAccessibilityService extends AccessibilityService {
     }
 
     public boolean performBack() {
-        return performGlobalAction(GLOBAL_ACTION_BACK);
+        try {
+            return performGlobalAction(GLOBAL_ACTION_BACK);
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     public boolean performHome() {
@@ -219,29 +243,39 @@ public class AnuAccessibilityService extends AccessibilityService {
     }
 
     private void collectSwitches(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
-        if (node == null) return;
-        CharSequence cls = node.getClassName();
-        String clsStr = cls != null ? cls.toString() : "";
-        if (node.isCheckable() || clsStr.contains("Switch") || clsStr.contains("ToggleButton")) {
-            if (node.isVisibleToUser()) out.add(node);
-        }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            collectSwitches(node.getChild(i), out);
-        }
+        collectSwitchesDepth(node, out, 0);
+    }
+
+    private void collectSwitchesDepth(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
+        if (node == null || depth > 28) return;
+        try {
+            CharSequence cls = node.getClassName();
+            String clsStr = cls != null ? cls.toString() : "";
+            if (node.isCheckable() || clsStr.contains("Switch") || clsStr.contains("ToggleButton")) {
+                if (node.isVisibleToUser()) out.add(node);
+            }
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                collectSwitchesDepth(node.getChild(i), out, depth + 1);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private String collectShallowText(AccessibilityNodeInfo node) {
         if (node == null) return "";
         StringBuilder sb = new StringBuilder();
-        if (node.getText() != null) sb.append(node.getText()).append(" ");
-        if (node.getContentDescription() != null) sb.append(node.getContentDescription()).append(" ");
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo c = node.getChild(i);
-            if (c != null) {
-                if (c.getText() != null) sb.append(c.getText()).append(" ");
-                if (c.getContentDescription() != null) sb.append(c.getContentDescription()).append(" ");
+        try {
+            if (node.getText() != null) sb.append(node.getText()).append(" ");
+            if (node.getContentDescription() != null) sb.append(node.getContentDescription()).append(" ");
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo c = node.getChild(i);
+                if (c != null) {
+                    if (c.getText() != null) sb.append(c.getText()).append(" ");
+                    if (c.getContentDescription() != null) sb.append(c.getContentDescription()).append(" ");
+                }
             }
-        }
+        } catch (Throwable ignored) {}
         return sb.toString();
     }
 
@@ -272,11 +306,13 @@ public class AnuAccessibilityService extends AccessibilityService {
                     if (r != null) roots.add(r);
                 }
             }
-        } catch (Exception ignored) {}
-        AccessibilityNodeInfo active = getRootInActiveWindow();
-        if (active != null && !roots.contains(active)) {
-            roots.add(0, active);
-        }
+        } catch (Throwable ignored) {}
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null && !roots.contains(active)) {
+                roots.add(0, active);
+            }
+        } catch (Throwable ignored) {}
         return roots;
     }
 
@@ -343,24 +379,31 @@ public class AnuAccessibilityService extends AccessibilityService {
     }
 
     private AccessibilityNodeInfo findNodeByTextOrDesc(AccessibilityNodeInfo node, List<String> candidates) {
-        if (node == null) return null;
-        CharSequence text = node.getText();
-        CharSequence desc = node.getContentDescription();
+        return findNodeByTextOrDescDepth(node, candidates, 0);
+    }
 
-        String tLower = text != null ? text.toString().toLowerCase(Locale.ROOT) : "";
-        String dLower = desc != null ? desc.toString().toLowerCase(Locale.ROOT) : "";
+    private AccessibilityNodeInfo findNodeByTextOrDescDepth(AccessibilityNodeInfo node, List<String> candidates, int depth) {
+        if (node == null || depth > 28) return null;
+        try {
+            CharSequence text = node.getText();
+            CharSequence desc = node.getContentDescription();
 
-        for (String c : candidates) {
-            if ((!tLower.isEmpty() && tLower.contains(c)) || (!dLower.isEmpty() && dLower.contains(c))) {
-                return node;
+            String tLower = text != null ? text.toString().toLowerCase(Locale.ROOT) : "";
+            String dLower = desc != null ? desc.toString().toLowerCase(Locale.ROOT) : "";
+
+            for (String c : candidates) {
+                if ((!tLower.isEmpty() && tLower.contains(c)) || (!dLower.isEmpty() && dLower.contains(c))) {
+                    return node;
+                }
             }
-        }
 
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            AccessibilityNodeInfo res = findNodeByTextOrDesc(child, candidates);
-            if (res != null) return res;
-        }
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                AccessibilityNodeInfo res = findNodeByTextOrDescDepth(child, candidates, depth + 1);
+                if (res != null) return res;
+            }
+        } catch (Throwable ignored) {}
         return null;
     }
 
@@ -466,42 +509,50 @@ public class AnuAccessibilityService extends AccessibilityService {
     public enum SwipeDir { UP, DOWN, LEFT, RIGHT }
 
     public boolean dispatchSwipe(SwipeDir dir) {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        float w = dm.widthPixels;
-        float h = dm.heightPixels;
-        Path path = new Path();
-        switch (dir) {
-            case UP:
-                path.moveTo(w * 0.5f, h * 0.76f);
-                path.lineTo(w * 0.5f, h * 0.24f);
-                break;
-            case DOWN:
-                path.moveTo(w * 0.5f, h * 0.24f);
-                path.lineTo(w * 0.5f, h * 0.76f);
-                break;
-            case LEFT:
-                path.moveTo(w * 0.84f, h * 0.5f);
-                path.lineTo(w * 0.16f, h * 0.5f);
-                break;
-            case RIGHT:
-                path.moveTo(w * 0.16f, h * 0.5f);
-                path.lineTo(w * 0.84f, h * 0.5f);
-                break;
+        try {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            float w = dm.widthPixels;
+            float h = dm.heightPixels;
+            Path path = new Path();
+            switch (dir) {
+                case UP:
+                    path.moveTo(w * 0.5f, h * 0.76f);
+                    path.lineTo(w * 0.5f, h * 0.24f);
+                    break;
+                case DOWN:
+                    path.moveTo(w * 0.5f, h * 0.24f);
+                    path.lineTo(w * 0.5f, h * 0.76f);
+                    break;
+                case LEFT:
+                    path.moveTo(w * 0.84f, h * 0.5f);
+                    path.lineTo(w * 0.16f, h * 0.5f);
+                    break;
+                case RIGHT:
+                    path.moveTo(w * 0.16f, h * 0.5f);
+                    path.lineTo(w * 0.84f, h * 0.5f);
+                    break;
+            }
+            GestureDescription.Builder builder = new GestureDescription.Builder();
+            builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 320));
+            return dispatchGesture(builder.build(), null, null);
+        } catch (Throwable e) {
+            return false;
         }
-        GestureDescription.Builder builder = new GestureDescription.Builder();
-        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 320));
-        return dispatchGesture(builder.build(), null, null);
     }
 
     public boolean tapAt(float x, float y) {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        float cx = Math.max(4f, Math.min(dm.widthPixels - 4f, x));
-        float cy = Math.max(4f, Math.min(dm.heightPixels - 4f, y));
-        Path path = new Path();
-        path.moveTo(cx, cy);
-        GestureDescription.Builder builder = new GestureDescription.Builder();
-        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 60));
-        return dispatchGesture(builder.build(), null, null);
+        try {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            float cx = Math.max(4f, Math.min(dm.widthPixels - 4f, x));
+            float cy = Math.max(4f, Math.min(dm.heightPixels - 4f, y));
+            Path path = new Path();
+            path.moveTo(cx, cy);
+            GestureDescription.Builder builder = new GestureDescription.Builder();
+            builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 60));
+            return dispatchGesture(builder.build(), null, null);
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     public boolean doubleTapAt(float x, float y) {
@@ -511,50 +562,67 @@ public class AnuAccessibilityService extends AccessibilityService {
     }
 
     public boolean longPressAt(float x, float y) {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        float cx = Math.max(4f, Math.min(dm.widthPixels - 4f, x));
-        float cy = Math.max(4f, Math.min(dm.heightPixels - 4f, y));
-        Path path = new Path();
-        path.moveTo(cx, cy);
-        GestureDescription.Builder builder = new GestureDescription.Builder();
-        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 650));
-        return dispatchGesture(builder.build(), null, null);
+        try {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            float cx = Math.max(4f, Math.min(dm.widthPixels - 4f, x));
+            float cy = Math.max(4f, Math.min(dm.heightPixels - 4f, y));
+            Path path = new Path();
+            path.moveTo(cx, cy);
+            GestureDescription.Builder builder = new GestureDescription.Builder();
+            builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 650));
+            return dispatchGesture(builder.build(), null, null);
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     public boolean clickNthClickableItem(int oneBasedIndex) {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return false;
-        List<AccessibilityNodeInfo> items = new ArrayList<>();
-        collectMeaningfulClickables(root, items);
-        int idx = oneBasedIndex - 1;
-        if (idx >= 0 && idx < items.size()) {
-            return items.get(idx).performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        }
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return false;
+            List<AccessibilityNodeInfo> items = new ArrayList<>();
+            collectMeaningfulClickables(root, items, 0);
+            int idx = oneBasedIndex - 1;
+            if (idx >= 0 && idx < items.size()) {
+                return items.get(idx).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+        } catch (Throwable ignored) {}
         return false;
     }
 
-    private void collectMeaningfulClickables(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
-        if (node == null || !node.isVisibleToUser() || out.size() >= 15) return;
-        if (node.isClickable() && !node.isEditable()) {
-            CharSequence t = node.getText();
-            CharSequence d = node.getContentDescription();
-            if ((t != null && t.length() > 0) || (d != null && d.length() > 0) || node.getChildCount() > 0) {
-                out.add(node);
-                return;
+    private void collectMeaningfulClickables(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
+        if (node == null || depth > 28 || out.size() >= 15) return;
+        try {
+            if (!node.isVisibleToUser()) return;
+            if (node.isClickable() && !node.isEditable()) {
+                CharSequence t = node.getText();
+                CharSequence d = node.getContentDescription();
+                if ((t != null && t.length() > 0) || (d != null && d.length() > 0) || node.getChildCount() > 0) {
+                    out.add(node);
+                    return;
+                }
             }
-        }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            collectMeaningfulClickables(node.getChild(i), out);
-        }
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                collectMeaningfulClickables(node.getChild(i), out, depth + 1);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private AccessibilityNodeInfo findScrollableNode(AccessibilityNodeInfo node) {
-        if (node == null) return null;
-        if (node.isScrollable() && node.isVisibleToUser()) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo res = findScrollableNode(node.getChild(i));
-            if (res != null) return res;
-        }
+        return findScrollableNodeDepth(node, 0);
+    }
+
+    private AccessibilityNodeInfo findScrollableNodeDepth(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 28) return null;
+        try {
+            if (node.isScrollable() && node.isVisibleToUser()) return node;
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo res = findScrollableNodeDepth(node.getChild(i), depth + 1);
+                if (res != null) return res;
+            }
+        } catch (Throwable ignored) {}
         return null;
     }
 

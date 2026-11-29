@@ -6,11 +6,11 @@ public final class AppConstants {
     public static final String CHANNEL_ID = "anu_assistant_channel";
     public static final int NOTIFICATION_ID = 1001;
 
-    // Wake Words (ইংরেজি + বাংলা + সম্ভাব্য উচ্চারণ)
+    // Wake Words (ইংরেজি + বাংলা + সম্ভাব্য STT উচ্চারণ)
     public static final String[] WAKE_WORDS = {
-        "anamika", "অনামিকা", "onamika",
+        "anamika", "অনামিকা", "আনামিকা", "onamika",
         "maya", "মায়া", "মায়া", "maiya",
-        "anu", "অণু", "অনু", "annu"
+        "anu", "অণু", "অনু", "আনু", "annu"
     };
 
     // অফলাইন AI মডেল ফাইল নাম (অ্যাপের প্রাইভেট ফাইল ডিরেক্টরিতে সংরক্ষিত হবে)

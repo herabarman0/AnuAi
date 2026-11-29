@@ -309,8 +309,12 @@ public class SettingsActivity extends AppCompatActivity {
             }
         });
 
-        findViewById(R.id.rowPermAccessibility).setOnClickListener(v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        findViewById(R.id.rowPermAccessibility).setOnClickListener(v -> {
+            if (AnuAccessibilityService.isAccessibilitySettingEnabled(this) && !AnuAccessibilityService.isConnected()) {
+                Toast.makeText(this, "সিস্টেম সার্ভিস বন্ধ করেছে—অনুগ্রহ করে আনু কন্ট্রোল অফ করে আবার অন করুন।", Toast.LENGTH_LONG).show();
+            }
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        });
 
         findViewById(R.id.rowPermNotif).setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
@@ -323,17 +327,21 @@ public class SettingsActivity extends AppCompatActivity {
             startActivity(intent);
         });
 
-        btnDeleteModel.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
-                .setTitle("মডেল মুছবেন?")
-                .setMessage("ডাউনলোড করা .task মডেলটি ফোন থেকে মুছে ফেলা হবে।")
-                .setPositiveButton("মুছুন", (d, w) -> {
-                    OfflineModelManager.deleteInstalledModel(this);
-                    renderModelCatalog();
-                    refreshAllStatus();
-                    Toast.makeText(this, "মডেল মুছে ফেলা হয়েছে।", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("বাতিল", null)
-                .show());
+        btnDeleteModel.setOnClickListener(v -> {
+            File activeFile = OfflineModelManager.getActiveModelFile(this);
+            if (activeFile == null) return;
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("সক্রিয় মডেল মুছবেন?")
+                    .setMessage("শুধুমাত্র বর্তমান সক্রিয় .task মডেলটি মুছে ফেলা হবে। অন্য সেভ করা মডেলগুলো নিরাপদ থাকবে।")
+                    .setPositiveButton("মুছুন", (d, w) -> {
+                        OfflineModelManager.deleteSavedModel(this, activeFile);
+                        renderModelCatalog();
+                        refreshAllStatus();
+                        Toast.makeText(this, "মডেল মুছে ফেলা হয়েছে।", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+        });
 
         findViewById(R.id.btnCancelDownload).setOnClickListener(v -> {
             modelManager.cancelDownload();
@@ -354,14 +362,88 @@ public class SettingsActivity extends AppCompatActivity {
     private void renderModelCatalog() {
         containerModelCatalog.removeAllViews();
         boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
-        String activeName = AnuSettingsPrefs.getActiveModelName(this);
-        boolean installed = OfflineModelManager.isModelInstalled(this);
+        File activeFile = OfflineModelManager.getActiveModelFile(this);
+        String activePath = activeFile != null ? activeFile.getAbsolutePath() : "";
 
         for (OfflineModelManager.ModelCatalogItem item : OfflineModelManager.getCatalog()) {
+            File itemFile = OfflineModelManager.getModelFileForCatalogId(this, item.id);
+            boolean isDownloaded = itemFile.exists() && itemFile.length() > 1024 * 1024;
+            boolean isThisActive = isDownloaded && itemFile.getAbsolutePath().equals(activePath);
+
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackgroundResource(R.drawable.bg_chip_glass);
+            row.setBackgroundResource(isThisActive ? R.drawable.bg_chip_active : R.drawable.bg_chip_glass);
+            row.setPadding(dp(12), dp(10), dp(10), dp(10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            lp.bottomMargin = dp(8);
+            row.setLayoutParams(lp);
+
+            LinearLayout infoCol = new LinearLayout(this);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            String savedSize = isDownloaded
+                    ? String.format(Locale.US, "%d MB সেভ আছে", itemFile.length() / (1024 * 1024))
+                    : item.sizeLabel;
+            TextView title = new TextView(this);
+            title.setText(item.title + " • " + savedSize);
+            title.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            title.setTextSize(13f);
+
+            TextView sub = new TextView(this);
+            sub.setText(en ? item.subtitleEn : item.subtitleBn);
+            sub.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            sub.setTextSize(11f);
+            sub.setPadding(0, dp(2), dp(8), 0);
+
+            infoCol.addView(title);
+            infoCol.addView(sub);
+
+            MaterialButton actionBtn = new MaterialButton(this);
+            actionBtn.setCornerRadius(dp(12));
+            actionBtn.setMinimumHeight(dp(48));
+            actionBtn.setTextSize(12f);
+
+            if (isThisActive) {
+                actionBtn.setText(en ? "Active ✓" : "চালু ✓");
+                actionBtn.setEnabled(false);
+            } else if (isDownloaded) {
+                actionBtn.setText(en ? "Use" : "চালু করুন");
+                actionBtn.setEnabled(!modelManager.isDownloading());
+                actionBtn.setOnClickListener(v -> activateSavedModelAsync(itemFile, item.title));
+            } else {
+                actionBtn.setText(en ? "Download" : "ডাউনলোড");
+                actionBtn.setEnabled(!modelManager.isDownloading());
+                actionBtn.setOnClickListener(v -> beginCatalogDownload(item));
+            }
+
+            row.addView(infoCol);
+            row.addView(actionBtn);
+
+            if (isDownloaded) {
+                android.widget.ImageButton delBtn = new android.widget.ImageButton(this);
+                delBtn.setImageResource(R.drawable.ic_trash);
+                delBtn.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                delBtn.setContentDescription("মডেল মুছুন");
+                delBtn.setMinimumWidth(dp(48));
+                delBtn.setMinimumHeight(dp(48));
+                delBtn.setOnClickListener(v -> confirmDeleteSingleModel(itemFile, item.title));
+                row.addView(delBtn);
+            }
+
+            containerModelCatalog.addView(row);
+        }
+
+        List<OfflineModelManager.SavedModelInfo> extras = OfflineModelManager.listExtraSavedModels(this);
+        for (OfflineModelManager.SavedModelInfo extra : extras) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(extra.isActive ? R.drawable.bg_chip_active : R.drawable.bg_chip_glass);
             row.setPadding(dp(12), dp(10), dp(10), dp(10));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -375,32 +457,73 @@ public class SettingsActivity extends AppCompatActivity {
             infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView title = new TextView(this);
-            title.setText(item.title + " • " + item.sizeLabel);
+            title.setText(extra.displayName + " • " + (extra.sizeBytes / (1024 * 1024)) + " MB");
             title.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
             title.setTextSize(13f);
 
             TextView sub = new TextView(this);
-            sub.setText(en ? item.subtitleEn : item.subtitleBn);
+            sub.setText(en ? "Saved local .task model" : "ফোনে সেভ করা .task মডেল");
             sub.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
             sub.setTextSize(11f);
-            sub.setPadding(0, dp(2), dp(8), 0);
-
             infoCol.addView(title);
             infoCol.addView(sub);
 
-            boolean isThisActive = installed && item.title.equals(activeName);
             MaterialButton actionBtn = new MaterialButton(this);
             actionBtn.setCornerRadius(dp(12));
             actionBtn.setMinimumHeight(dp(48));
             actionBtn.setTextSize(12f);
-            actionBtn.setText(isThisActive ? (en ? "Active ✓" : "চালু ✓") : (en ? "Download" : "ডাউনলোড"));
-            actionBtn.setEnabled(!isThisActive && !modelManager.isDownloading());
-            actionBtn.setOnClickListener(v -> beginCatalogDownload(item));
+            if (extra.isActive) {
+                actionBtn.setText(en ? "Active ✓" : "চালু ✓");
+                actionBtn.setEnabled(false);
+            } else {
+                actionBtn.setText(en ? "Use" : "চালু করুন");
+                actionBtn.setOnClickListener(v -> activateSavedModelAsync(extra.file, extra.displayName));
+            }
+
+            android.widget.ImageButton delBtn = new android.widget.ImageButton(this);
+            delBtn.setImageResource(R.drawable.ic_trash);
+            delBtn.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            delBtn.setContentDescription("মডেল মুছুন");
+            delBtn.setMinimumWidth(dp(48));
+            delBtn.setMinimumHeight(dp(48));
+            delBtn.setOnClickListener(v -> confirmDeleteSingleModel(extra.file, extra.displayName));
 
             row.addView(infoCol);
             row.addView(actionBtn);
+            row.addView(delBtn);
             containerModelCatalog.addView(row);
         }
+    }
+
+    private void activateSavedModelAsync(File modelFile, String title) {
+        Toast.makeText(this, title + " চালু হচ্ছে...", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            boolean ok = OfflineModelManager.activateSavedModel(this, modelFile, title);
+            runOnUiThread(() -> {
+                renderModelCatalog();
+                refreshAllStatus();
+                if (ok) {
+                    Toast.makeText(this, title + " চালু হয়েছে! আগের মডেল সেভই থাকলো।", Toast.LENGTH_SHORT).show();
+                } else {
+                    String err = LocalLlmEngine.getLastLoadError();
+                    Toast.makeText(this, "মডেল লোড হয়নি" + (err.isEmpty() ? "" : ": " + err), Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void confirmDeleteSingleModel(File file, String title) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(title + " মুছবেন?")
+                .setMessage("শুধুমাত্র এই .task ফাইলটি মুছে ফেলা হবে।")
+                .setPositiveButton("মুছুন", (d, w) -> {
+                    OfflineModelManager.deleteSavedModel(this, file);
+                    renderModelCatalog();
+                    refreshAllStatus();
+                    Toast.makeText(this, "মডেল মুছে ফেলা হয়েছে।", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
     }
 
     private void beginCatalogDownload(OfflineModelManager.ModelCatalogItem item) {
@@ -569,7 +692,14 @@ public class SettingsActivity extends AppCompatActivity {
         refreshVoiceLabelsDelayed();
 
         boolean accOk = AnuAccessibilityService.isConnected();
-        applyStatusBadge(badgeAccessibility, accOk, "চালু ✓", "বন্ধ");
+        boolean accSettingOn = AnuAccessibilityService.isAccessibilitySettingEnabled(this);
+        if (accOk) {
+            applyStatusBadge(badgeAccessibility, true, "চালু ✓", "বন্ধ");
+        } else if (accSettingOn) {
+            applyStatusBadge(badgeAccessibility, false, "চালু ✓", "পুনরায় দিন");
+        } else {
+            applyStatusBadge(badgeAccessibility, false, "চালু ✓", "বন্ধ");
+        }
 
         boolean notifOk = AnuNotificationListenerService.isNotificationAccessEnabled(this);
         applyStatusBadge(badgeNotif, notifOk, "চালু ✓", "বন্ধ");
@@ -582,13 +712,17 @@ public class SettingsActivity extends AppCompatActivity {
         boolean contactsOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
         applyStatusBadge(badgeRuntime, micOk && callOk && contactsOk, "সব চালু ✓", "অনুমতি দিন");
 
-        File modelFile = new File(getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
-        boolean modelExists = OfflineModelManager.isModelInstalled(this);
+        File modelFile = OfflineModelManager.getActiveModelFile(this);
+        boolean modelExists = modelFile != null && modelFile.exists() && modelFile.length() > 1024 * 1024;
         String activeModel = AnuSettingsPrefs.getActiveModelName(this);
         String label = activeModel.isEmpty() ? "অফলাইন মডেল" : activeModel;
-        tvModelStatus.setText(modelExists
-                ? "সক্রিয় মডেল: " + label + " ✓ (" + (modelFile.length() / (1024 * 1024)) + " MB)"
-                : "সক্রিয় মডেল: কোনো .task মডেল ডাউনলোড করা নেই");
+        if (modelExists) {
+            boolean engineReady = new LocalLlmEngine().isModelLoaded();
+            String state = engineReady ? "সক্রিয় ও চালু ✓" : "ফাইলে সেভ আছে";
+            tvModelStatus.setText("মডেল: " + label + " (" + state + ", " + (modelFile.length() / (1024 * 1024)) + " MB)");
+        } else {
+            tvModelStatus.setText("সক্রিয় মডেল: কোনো .task মডেল ডাউনলোড করা নেই");
+        }
         btnDeleteModel.setVisibility(modelExists ? View.VISIBLE : View.GONE);
     }
 

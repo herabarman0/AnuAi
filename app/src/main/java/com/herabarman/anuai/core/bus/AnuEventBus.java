@@ -16,6 +16,8 @@ public final class AnuEventBus {
         default void onSettingsUpdated() {}
         default void onModelUpdated() {}
         default void onClearChatRequested() {}
+        default void onStopSpeakingRequested() {}
+        default void onPauseBackgroundListening(boolean pause) {}
     }
 
     private static final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -82,6 +84,18 @@ public final class AnuEventBus {
     public static void postClearChatRequested() {
         mainHandler.post(() -> {
             for (Listener l : listeners) l.onClearChatRequested();
+        });
+    }
+
+    public static void postStopSpeakingRequested() {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onStopSpeakingRequested();
+        });
+    }
+
+    public static void postPauseBackgroundListening(boolean pause) {
+        mainHandler.post(() -> {
+            for (Listener l : listeners) l.onPauseBackgroundListening(pause);
         });
     }
 }

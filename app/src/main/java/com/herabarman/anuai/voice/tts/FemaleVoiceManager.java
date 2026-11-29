@@ -32,10 +32,13 @@ public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
 
     private static final String GOOGLE_TTS_PKG = "com.google.android.tts";
 
+    private static volatile boolean globalSpeaking = false;
+
     private final Context context;
     private TextToSpeech tts;
     private boolean isReady = false;
     private boolean triedGoogleEngine = false;
+    private volatile boolean instanceSpeaking = false;
 
     private final Locale banglaBdLocale = new Locale("bn", "BD");
     private final Locale banglaInLocale = new Locale("bn", "IN");
@@ -88,16 +91,29 @@ public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override
             public void onStart(String utteranceId) {
+                instanceSpeaking = true;
+                globalSpeaking = true;
                 AnuEventBus.postSpeaking(true);
             }
 
             @Override
             public void onDone(String utteranceId) {
+                instanceSpeaking = false;
+                globalSpeaking = false;
                 AnuEventBus.postSpeaking(false);
             }
 
             @Override
             public void onError(String utteranceId) {
+                instanceSpeaking = false;
+                globalSpeaking = false;
+                AnuEventBus.postSpeaking(false);
+            }
+
+            @Override
+            public void onStop(String utteranceId, boolean interrupted) {
+                instanceSpeaking = false;
+                globalSpeaking = false;
                 AnuEventBus.postSpeaking(false);
             }
         });
@@ -261,7 +277,7 @@ public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
 
     public void speakForce(String text) {
         if (!isReady || tts == null || text == null) return;
-        String cleaned = cleanForSpeech(text);
+        String cleaned = cleanForSpeech(text, triedGoogleEngine);
         if (cleaned.isEmpty()) return;
 
         boolean hasBangla = cleaned.chars().anyMatch(c -> c >= 0x0980 && c <= 0x09FF);
@@ -269,7 +285,12 @@ public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
 
         Bundle params = new Bundle();
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
-        tts.speak(cleaned, TextToSpeech.QUEUE_FLUSH, params, "anu_tts_" + System.currentTimeMillis());
+        int res = tts.speak(cleaned, TextToSpeech.QUEUE_FLUSH, params, "anu_tts_" + System.currentTimeMillis());
+        if (res == TextToSpeech.SUCCESS) {
+            instanceSpeaking = true;
+            globalSpeaking = true;
+            AnuEventBus.postSpeaking(true);
+        }
     }
 
     public List<VoiceOption> getAvailableVoices(boolean bangla) {
@@ -315,12 +336,20 @@ public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
     }
 
     public static String cleanForSpeech(String raw) {
+        return cleanForSpeech(raw, true);
+    }
+
+    public static String cleanForSpeech(String raw, boolean preferLoanwordBoss) {
         if (raw == null) return "";
+        String bossReplacement = preferLoanwordBoss ? "Boss" : "বস্\u200C";
         String cleaned = raw
                 .replaceAll("https?://\\S+", "")
-                .replaceAll("[●•✓✕→←↑↓★☆#_`~*]", " ")
+                .replaceAll("[●•✓✕→←↑↓★☆#_`~*🤫😉😊❤️]", " ")
                 .replace("—", ", ")
                 .replace("।", "। ")
+                .replace("বসের", preferLoanwordBoss ? "Boss-এর" : "বস্\u200C-এর")
+                .replace("বসকে", preferLoanwordBoss ? "Boss-কে" : "বস্\u200C-কে")
+                .replaceAll("(?<![\\u0980-\\u09FF])বস(?![\\u0980-\\u09FF])", bossReplacement)
                 .replaceAll("\\s+", " ")
                 .trim();
         return cleaned;
@@ -330,15 +359,41 @@ public class FemaleVoiceManager implements TextToSpeech.OnInitListener {
         return isReady;
     }
 
+    public boolean isSpeaking() {
+        return instanceSpeaking || (tts != null && safeIsTtsSpeaking());
+    }
+
+    public static boolean isAnySpeaking() {
+        return globalSpeaking;
+    }
+
+    private boolean safeIsTtsSpeaking() {
+        try {
+            return tts != null && tts.isSpeaking();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     public void stop() {
-        if (tts != null) tts.stop();
+        instanceSpeaking = false;
+        globalSpeaking = false;
+        if (tts != null) {
+            try {
+                tts.stop();
+            } catch (Exception ignored) {}
+        }
         AnuEventBus.postSpeaking(false);
     }
 
     public void shutdown() {
+        instanceSpeaking = false;
+        globalSpeaking = false;
         if (tts != null) {
-            tts.stop();
-            tts.shutdown();
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {}
         }
         AnuEventBus.postSpeaking(false);
     }

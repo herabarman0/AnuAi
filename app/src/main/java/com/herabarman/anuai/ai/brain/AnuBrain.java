@@ -40,6 +40,13 @@ public class AnuBrain {
         String lower = trimmed.toLowerCase(Locale.ROOT);
         String reply;
 
+        if (isStopSpeechCommand(trimmed)) {
+            AnuEventBus.postStopSpeakingRequested();
+            reply = en ? "Quiet now, Boss." : "ঠিক আছে বস, চুপ করলাম 🤫";
+            memory.logInteraction(trimmed, reply);
+            return reply;
+        }
+
         // ০.১ চোখ ও হাতের ইশারায় মাউস কার্সর নিয়ন্ত্রণ
         if (lower.contains("মাউস") || lower.contains("কার্সর") || lower.contains("চোখের ইশারা")
                 || lower.contains("চোখের কন্ট্রোল") || lower.contains("হাতের ইশারা") || lower.contains("হাতের কন্ট্রোল")
@@ -284,7 +291,8 @@ public class AnuBrain {
             return reply;
         }
 
-        if (lower.contains("auto rotate") || lower.contains("auto-rotate") || lower.contains("অটো রোটেট")) {
+        if (lower.contains("auto rotate") || lower.contains("auto-rotate") || lower.contains("অটো রোটেট")
+                || lower.contains("স্ক্রিন ঘুরাও") || lower.contains("স্ক্রিন ঘোরাও") || lower.contains("রোটেট")) {
             boolean off = lower.contains("off") || lower.contains("disable") || lower.contains("বন্ধ") || lower.contains("অফ");
             reply = controlManager.setAutoRotate(!off, en);
             memory.logInteraction(trimmed, reply);
@@ -300,14 +308,16 @@ public class AnuBrain {
 
         if (lower.contains("brightness") || lower.contains("ব্রাইটনেস") || lower.contains("স্ক্রিনের আলো")) {
             boolean down = lower.contains("down") || lower.contains("decrease") || lower.contains("lower")
-                    || lower.contains("কমাও") || lower.contains("কম");
+                    || lower.contains("কমা") || lower.contains("কমিয়ে") || lower.contains("কমিয়ে") || lower.contains("কম ");
             reply = controlManager.setBrightness(!down, en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
 
-        if (lower.contains("flash") || lower.contains("torch") || lower.contains("ফ্ল্যাশ") || lower.contains("লাইট") || lower.contains("টর্চ")) {
-            boolean off = lower.contains("off") || lower.contains("বন্ধ") || lower.contains("অফ") || lower.contains("নিভাও");
+        if (lower.contains("flash") || lower.contains("torch") || lower.contains("ফ্ল্যাশ")
+                || lower.contains("লাইট") || lower.contains("টর্চ") || lower.contains("বাতি")) {
+            boolean off = lower.contains("off") || lower.contains("বন্ধ") || lower.contains("অফ")
+                    || lower.contains("নিভা") || lower.contains("নিভি");
             reply = DeviceActionHelper.toggleFlashlight(context, !off, en);
             memory.logInteraction(trimmed, reply);
             return reply;
@@ -327,7 +337,7 @@ public class AnuBrain {
 
         if (lower.contains("volume") || lower.contains("sound") || lower.contains("সাউন্ড") || lower.contains("আওয়াজ") || lower.contains("ভলিউম")) {
             boolean down = lower.contains("down") || lower.contains("decrease") || lower.contains("lower")
-                    || lower.contains("কমাও") || lower.contains("কম");
+                    || lower.contains("কমা") || lower.contains("কমিয়ে") || lower.contains("কমিয়ে") || lower.contains("কম ");
             reply = DeviceActionHelper.adjustVolume(context, !down, en);
             memory.logInteraction(trimmed, reply);
             return reply;
@@ -377,14 +387,17 @@ public class AnuBrain {
 
         // ১০. স্ক্রোল ও সোয়াইপ
         if (lower.contains("স্ক্রল") || lower.contains("scroll") || lower.contains("swipe")
-                || lower.contains("সরাও") || lower.contains("নিচে নামাও") || lower.contains("উপরে ওঠাও")
-                || lower.equals("page down") || lower.equals("page up")) {
+                || lower.contains("সরাও") || lower.contains("সরা") || lower.contains("নিচে নাম") || lower.contains("নিচে যা")
+                || lower.contains("নিচে দেখ") || lower.contains("উপরে দেখ")
+                || lower.contains("উপরে ওঠ") || lower.contains("উপরে উঠ") || lower.contains("উপরে যা")
+                || lower.equals("page down") || lower.equals("page up")
+                || lower.equals("scroll down") || lower.equals("scroll up")) {
             if (lower.contains("ডানে") || lower.contains("swipe left")) {
                 reply = controlManager.swipe(AnuAccessibilityService.SwipeDir.LEFT, en);
             } else if (lower.contains("বামে") || lower.contains("swipe right")) {
                 reply = controlManager.swipe(AnuAccessibilityService.SwipeDir.RIGHT, en);
             } else {
-                boolean up = lower.contains("up") || lower.contains("উপর") || lower.contains("ওঠাও");
+                boolean up = lower.contains("up") || lower.contains("উপর") || lower.contains("ওঠ") || lower.contains("উঠ");
                 reply = controlManager.scroll(!up, en);
             }
             memory.logInteraction(trimmed, reply);
@@ -397,20 +410,22 @@ public class AnuBrain {
             return reply;
         }
 
-        if (lower.contains("go back") || lower.equals("back") || lower.contains("ব্যাক") || lower.contains("পেছনে")) {
+        if (lower.contains("go back") || lower.equals("back") || lower.contains("ব্যাক")
+                || lower.contains("পেছনে") || lower.contains("ফিরে যা")) {
             reply = controlManager.goBack(en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
 
         // ১১. বাটন / টেক্সট / অর্ডিনাল আইটেম ক্লিক করা
-        if (lower.contains("ক্লিক") || lower.contains("click") || lower.contains("চাপ দাও")
-                || lower.contains("ট্যাপ") || lower.contains("সিলেক্ট") || lower.startsWith("tap ")
+        if (lower.contains("ক্লিক") || lower.contains("click") || lower.contains("চাপ দাও") || lower.contains("চাপ দে") || lower.contains("চাপো")
+                || lower.contains("ট্যাপ") || lower.contains("টাচ") || lower.contains("টিপ")
+                || lower.contains("সিলেক্ট") || lower.startsWith("tap ")
                 || lower.startsWith("press ") || lower.startsWith("select ")
                 || lower.contains("প্রথমটা") || lower.contains("দ্বিতীয়টা") || lower.contains("দ্বিতীয়টা")
                 || lower.contains("তৃতীয়টা") || lower.contains("তৃতীয়টা")) {
             String target = trimmed.replaceAll(
-                    "(?i)(বাটনে|বাটন|লেখায়|লেখা|অপশনে|অপশন|আইটেম|ক্লিক করো|ক্লিক|click|চাপ দাও|ট্যাপ করো|ট্যাপ|সিলেক্ট করো|সিলেক্ট|tap|press|select|button|টা)",
+                    "(?i)(বাটনে|বাটন|বোতামে|বোতাম|লেখায়|লেখা|অপশনে|অপশন|আইটেম|ক্লিক করো|ক্লিক কর|ক্লিক|click|চাপ দাও|চাপ দে|চাপো|ট্যাপ করো|ট্যাপ কর|ট্যাপ|টাচ করো|টাচ কর|টাচ|টিপ দাও|টিপ দে|টিপ|সিলেক্ট করো|সিলেক্ট কর|সিলেক্ট|tap|press|select|button|টা)",
                     "").trim();
             if (target.isEmpty() && lower.contains("প্রথম")) target = "প্রথম";
             if (target.isEmpty() && (lower.contains("দ্বিতীয়") || lower.contains("দ্বিতীয়"))) target = "দ্বিতীয়";
@@ -421,8 +436,8 @@ public class AnuBrain {
         }
 
         // ১২. হোয়াটসঅ্যাপ ও এসএমএস
-        if (lower.contains("whatsapp") || lower.contains("হোয়াটসঅ্যাপ")) {
-            String msg = trimmed.replaceAll("(?i)(whatsapp|হোয়াটসঅ্যাপে|হোয়াটসঅ্যাপ|মেসেজ|পাঠাও|লেখো|send|message)", "").trim();
+        if (lower.contains("whatsapp") || lower.contains("হোয়াটসঅ্যাপ") || lower.contains("হোয়াটসঅ্যাপ")) {
+            String msg = trimmed.replaceAll("(?i)(whatsapp|হোয়াটসঅ্যাপে|হোয়াটসঅ্যাপে|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ|মেসেজ|পাঠাও|পাঠা|লেখো|লেখ|খোলো|খুলো|খুলে দে|খুলে দাও|খুল|send|message|open)", "").trim();
             reply = msg.isEmpty()
                     ? DeviceActionHelper.openAppByName(context, "whatsapp", en)
                     : DeviceActionHelper.openWhatsAppWithText(context, msg, en);
@@ -431,18 +446,21 @@ public class AnuBrain {
         }
 
         if (lower.contains("sms") || lower.contains("এসএমএস")) {
-            String msg = trimmed.replaceAll("(?i)(sms|এসএমএস|পাঠাও|লেখো|send)", "").trim();
+            String msg = trimmed.replaceAll("(?i)(sms|এসএমএস|পাঠাও|পাঠা|লেখো|লেখ|send)", "").trim();
             reply = DeviceActionHelper.sendSmsIntent(context, msg, en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
 
         // ১৩. ফোন নম্বর / কন্টাক্ট খুঁজে কল করা
-        if (lower.contains("কল করো") || lower.contains("কল দাও") || lower.contains("ফোন দাও")
-                || lower.contains("ফোন করো") || lower.startsWith("call ") || lower.startsWith("dial ")
+        if (lower.contains("কল করো") || lower.contains("কল কর") || lower.contains("কল দাও") || lower.contains("কল দে")
+                || lower.contains("কল লাগাও") || lower.contains("রিং কর") || lower.contains("রিং দাও")
+                || lower.contains("ফোন দাও") || lower.contains("ফোন দে") || lower.contains("ফোন করো") || lower.contains("ফোন কর")
+                || lower.contains("ফোন লাগাও") || lower.contains("ডায়াল") || lower.contains("ডায়াল")
+                || lower.startsWith("call ") || lower.startsWith("dial ")
                 || lower.contains("redial") || lower.contains("নম্বরে কল")) {
             String target = trimmed.replaceAll(
-                    "(?i)(নম্বরে|নাম্বারে|খুঁজে|কল করো|কল দাও|ফোন দাও|ফোন করো|call|dial|কে)",
+                    "(?i)(নম্বরে|নাম্বারে|খুঁজে|কল করো|কল কর|কল দাও|কল দে|কল লাগাও|রিং কর|রিং দাও|ফোন দাও|ফোন দে|ফোন করো|ফোন কর|ফোন লাগাও|ডায়াল করো|ডায়াল করো|ডায়াল কর|ডায়াল কর|ডায়াল|ডায়াল|call|dial|কে)",
                     "").trim();
             if (target.endsWith("-")) target = target.substring(0, target.length() - 1).trim();
             reply = DeviceActionHelper.callContactOrNumber(context, target, en);
@@ -450,13 +468,28 @@ public class AnuBrain {
             return reply;
         }
 
-        // ১৪. যেকোনো জায়গায় যাওয়া / অ্যাপ বা পেজ খোলা ("যেখানে যেতে বলবো সেখানেই যাবে")
+        // ১৪. গুগল বা ওয়েবে সার্চ করা
+        if (lower.contains("গুগলে সার্চ") || lower.contains("গুগল সার্চ") || lower.contains("সার্চ করো")
+                || lower.contains("সার্চ কর") || lower.contains("খুঁজে দাও") || lower.contains("খুঁজে দে")
+                || lower.startsWith("search ") || lower.startsWith("google ")) {
+            String q = trimmed.replaceAll(
+                    "(?i)(\\bgoogle\\b|\\bsearch for\\b|\\bsearch\\b|গুগলে সার্চ করো|গুগলে সার্চ কর|গুগলে সার্চ|গুগল সার্চ|গুগলে|সার্চ করো|সার্চ কর|সার্চ|খুঁজে দাও|খুঁজে দে|করে দাও|করে দে)",
+                    "").trim();
+            reply = DeviceActionHelper.searchWeb(context, q, en);
+            memory.logInteraction(trimmed, reply);
+            return reply;
+        }
+
+        // ১৫. যেকোনো জায়গায় যাওয়া / অ্যাপ বা পেজ খোলা ("যেখানে যেতে বলবো সেখানেই যাবে")
         if (lower.startsWith("open ") || lower.startsWith("launch ") || lower.startsWith("go to ")
-                || lower.startsWith("navigate to ") || lower.contains("খোলো") || lower.contains("ওপেন")
+                || lower.startsWith("navigate to ") || lower.contains("খোলো") || lower.contains("খুলো")
+                || lower.contains("খুলে দাও") || lower.contains("খুলে দে") || lower.endsWith(" খুল") || lower.endsWith(" খোল")
+                || lower.contains("ওপেন") || lower.contains("চালু করো") || lower.contains("চালু কর")
+                || lower.contains("অন করো") || lower.contains("অন কর") || lower.contains("স্টার্ট করো") || lower.contains("স্টার্ট কর")
                 || lower.contains("এ যাও") || lower.contains("তে যাও") || lower.contains("-এ যাও")
-                || lower.contains("ভেতরে যাও") || lower.contains("ঢোকো") || lower.endsWith(" যাও")) {
+                || lower.contains("ভেতরে যাও") || lower.contains("ঢোকো") || lower.endsWith(" যাও") || lower.endsWith(" যান")) {
             String dest = trimmed.replaceAll(
-                    "(?i)(\\bnavigate to\\b|\\bgo to\\b|\\bopen\\b|\\blaunch\\b|খোলো|ওপেন করো|ওপেন|ভেতরে যাও|-এ যাও|এ যাও|তে যাও|যাও|ঢোকো)",
+                    "(?i)(\\bnavigate to\\b|\\bgo to\\b|\\bopen\\b|\\blaunch\\b|\\bapp\\b|অ্যাপটি|অ্যাপটা|অ্যাপ|খোলো|খুলো|খুলে দাও|খুলে দে|খুল|খোল|ওপেন করো|ওপেন কর|ওপেন|চালু করো|চালু কর|অন করো|অন কর|স্টার্ট করো|স্টার্ট কর|ভেতরে যাও|-এ যাও|এ যাও|তে যাও|যাও|যান|ঢোকো)",
                     "").trim();
             if (dest.endsWith(" এ") || dest.endsWith(" তে")) {
                 dest = dest.substring(0, dest.length() - 2).trim();
@@ -468,14 +501,14 @@ public class AnuBrain {
             return reply;
         }
 
-        if (lower.startsWith("type ") || lower.startsWith("লেখো ")) {
-            String text = trimmed.replaceFirst("(?i)(type|লেখো)", "").trim();
+        if (lower.startsWith("type ") || lower.startsWith("লেখো ") || lower.startsWith("লেখ ")) {
+            String text = trimmed.replaceFirst("(?i)(type|লেখো|লেখ)", "").trim();
             reply = addBossFlavor(controlManager.typeOnScreen(text, en), en);
             memory.logInteraction(trimmed, reply);
             return reply;
         }
 
-        // ১৫. অফলাইন কথোপকথন / Local LLM
+        // ১৬. অফলাইন কথোপকথন / Local LLM
         reply = llm.chat(trimmed, memory.getRecentMemories(10), en);
         memory.logInteraction(trimmed, reply);
         return reply;
@@ -570,6 +603,22 @@ public class AnuBrain {
                 case "SCREENSHOT": controlManager.takeScreenshot(en); break;
             }
         }
+    }
+
+    public static boolean isStopSpeechCommand(String input) {
+        if (input == null) return false;
+        String lower = input.toLowerCase(Locale.ROOT)
+                .replaceAll("[!?,।.~]+", " ")
+                .replaceAll("\\b(anu|anamika|maya)\\b", "")
+                .replaceAll("(অণু|অনু|অনামিকা|মায়া|মায়া)", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return lower.equals("চুপ") || lower.equals("চুপ করো") || lower.equals("চুপ কর")
+                || lower.equals("চুপ থাকো") || lower.equals("থামো") || lower.equals("থাম")
+                || lower.equals("থামুন") || lower.contains("কথা থামাও") || lower.contains("কথা বন্ধ")
+                || lower.contains("বলা বন্ধ") || lower.equals("stop") || lower.equals("stop talking")
+                || lower.equals("stop speaking") || lower.equals("shut up") || lower.equals("be quiet")
+                || lower.equals("quiet");
     }
 
     public HybridControlManager getControlManager() { return controlManager; }

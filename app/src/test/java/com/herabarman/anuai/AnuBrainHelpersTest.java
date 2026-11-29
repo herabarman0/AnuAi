@@ -101,4 +101,46 @@ public class AnuBrainHelpersTest {
                 analyzer.evaluateMotion(0.65f, 0.50f, 0.08f, 1250L);
         assertEquals(com.herabarman.anuai.vision.HandGestureAnalyzer.GestureEvent.SWIPE_RIGHT, ev);
     }
+
+    @Test
+    public void normalizesBossForTtsWithoutBreakingSitVerb() {
+        String googleTts = FemaleVoiceManager.cleanForSpeech("হ্যাঁ বস, আমি বসে আছি।", true);
+        assertEquals("হ্যাঁ Boss, আমি বসে আছি।", googleTts);
+
+        String fallbackTts = FemaleVoiceManager.cleanForSpeech("হ্যাঁ বস, শুনছি!", false);
+        assertEquals("হ্যাঁ বস্\u200C, শুনছি!", fallbackTts);
+    }
+
+    @Test
+    public void recognizesStopSpeakingVoiceCommands() {
+        assertTrue(com.herabarman.anuai.ai.brain.AnuBrain.isStopSpeechCommand("অণু চুপ করো"));
+        assertTrue(com.herabarman.anuai.ai.brain.AnuBrain.isStopSpeechCommand("থামো"));
+        assertTrue(com.herabarman.anuai.ai.brain.AnuBrain.isStopSpeechCommand("stop talking"));
+        assertFalse(com.herabarman.anuai.ai.brain.AnuBrain.isStopSpeechCommand("ইউটিউব খোলো"));
+    }
+
+    @Test
+    public void handlesMultiWordBengaliGreetingsNaturally() {
+        String reply = com.herabarman.anuai.ai.llm.LocalLlmEngine
+                .matchQuickConversationalReply("হ্যালো অণু কেমন আছো তুমি", null, false);
+        assertTrue(reply != null && reply.contains("বস"));
+    }
+
+    @Test
+    public void wakeWordHandlesBengaliCaseSuffixesCleanly() {
+        com.herabarman.anuai.voice.wakeword.WakeWordMatcher.MatchResult res =
+                com.herabarman.anuai.voice.wakeword.WakeWordMatcher.check("অণুকে ইউটিউব খুলে দে");
+        assertTrue(res.woken);
+        assertEquals("ইউটিউব খুলে দে", res.remainingCommand);
+    }
+
+    @Test
+    public void modelCatalogSanitizesDistinctFileNames() {
+        List<OfflineModelManager.ModelCatalogItem> catalog = OfflineModelManager.getCatalog();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (OfflineModelManager.ModelCatalogItem item : catalog) {
+            assertFalse(item.id.trim().isEmpty());
+            assertTrue(ids.add(item.id));
+        }
+    }
 }

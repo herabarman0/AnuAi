@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -62,12 +63,19 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     private TextView tvLiveBadge;
     private TextView bannerEnableControl;
     private TextView tvOrbStatus;
+    private TextView btnStopSpeaking;
+    private ImageButton btnMicInput;
     private VoiceOrbView voiceOrbView;
+    private View orbContainer;
     private View orbCoreRing;
     private EditText etCommand;
+    private boolean isSpeakingNow = false;
+    private boolean isListeningNow = false;
+    private boolean imeCurrentlyVisible = false;
 
     private final ActivityResultLauncher<Intent> speechIntentLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                AnuEventBus.postPauseBackgroundListening(false);
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                     ArrayList<String> matches = result.getData()
                             .getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
@@ -100,6 +108,24 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
                     ? "Hey Boss! I'm Anu. Tap the orb or call Anu, Anamika, or Maya—I'm all yours!"
                     : "হ্যালো বস! আমি তোমার অণু। কথা বলতে অরব-এ ট্যাপ করো অথবা Anu, Anamika বা Maya বলে আদর করে ডাকো!");
         }
+
+        handleAutoListenIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAutoListenIntent(intent);
+    }
+
+    private void handleAutoListenIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(AnuAssistantService.EXTRA_AUTO_LISTEN, false)) {
+            intent.removeExtra(AnuAssistantService.EXTRA_AUTO_LISTEN);
+            if (orbCoreRing != null) {
+                orbCoreRing.postDelayed(this::triggerImmediateListen, 220L);
+            }
+        }
     }
 
     private void applySafeWindowInsets() {
@@ -108,6 +134,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            boolean imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
+            imeCurrentlyVisible = imeVisible;
+
             topBar.setPadding(
                     topBar.getPaddingLeft(),
                     sysBars.top + dp(10),
@@ -115,6 +144,20 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
                     topBar.getPaddingBottom()
             );
             v.setPadding(sysBars.left, 0, sysBars.right, sysBars.bottom);
+
+            if (orbContainer != null) {
+                orbContainer.setVisibility(imeVisible ? View.GONE : View.VISIBLE);
+            }
+            if (tvOrbStatus != null) {
+                tvOrbStatus.setVisibility(imeVisible ? View.GONE : View.VISIBLE);
+            }
+            if (bannerEnableControl != null) {
+                boolean accOn = AnuAccessibilityService.isConnected();
+                bannerEnableControl.setVisibility((imeVisible || accOn) ? View.GONE : View.VISIBLE);
+            }
+            if (imeVisible && rvChat != null && !chatList.isEmpty()) {
+                rvChat.post(() -> rvChat.scrollToPosition(chatList.size() - 1));
+            }
             return WindowInsetsCompat.CONSUMED;
         });
     }
@@ -124,7 +167,10 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         tvLiveBadge = findViewById(R.id.tvLiveBadge);
         bannerEnableControl = findViewById(R.id.bannerEnableControl);
         tvOrbStatus = findViewById(R.id.tvOrbStatus);
+        btnStopSpeaking = findViewById(R.id.btnStopSpeaking);
+        btnMicInput = findViewById(R.id.btnMicInput);
         voiceOrbView = findViewById(R.id.voiceOrbView);
+        orbContainer = findViewById(R.id.orbContainer);
         orbCoreRing = findViewById(R.id.orbCoreRing);
         etCommand = findViewById(R.id.etCommand);
 
@@ -135,21 +181,91 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         rvChat.setLayoutManager(lm);
         rvChat.setAdapter(chatAdapter);
 
-        findViewById(R.id.orbContainer).setOnClickListener(v -> triggerImmediateListen());
-        findViewById(R.id.btnMicInput).setOnClickListener(v -> triggerImmediateListen());
+        View.OnClickListener voiceOrStopClick = v -> {
+            if (isCurrentlySpeaking()) {
+                stopAllSpeaking();
+            } else if (isListeningNow) {
+                cancelCurrentListen();
+            } else {
+                triggerImmediateListen();
+            }
+        };
+        View.OnLongClickListener systemVoiceLongClick = v -> {
+            stopAllSpeaking();
+            isListeningNow = false;
+            if (directSpeech != null) directSpeech.pause();
+            AnuEventBus.postPauseBackgroundListening(true);
+            launchSystemSpeechDialogFallback();
+            return true;
+        };
+
+        btnStopSpeaking.setOnClickListener(v -> stopAllSpeaking());
+        orbContainer.setOnClickListener(voiceOrStopClick);
+        orbContainer.setOnLongClickListener(systemVoiceLongClick);
+        btnMicInput.setOnClickListener(voiceOrStopClick);
+        btnMicInput.setOnLongClickListener(systemVoiceLongClick);
+
         findViewById(R.id.btnSend).setOnClickListener(v -> sendTypedCommand());
         findViewById(R.id.btnTeach).setOnClickListener(v -> showTeachBottomSheet());
         findViewById(R.id.btnSettings).setOnClickListener(v -> openSettings());
         bannerEnableControl.setOnClickListener(v -> openSettings());
-        tvLiveBadge.setOnClickListener(v -> openSettings());
+        tvLiveBadge.setOnClickListener(v -> {
+            if (isCurrentlySpeaking()) {
+                stopAllSpeaking();
+            } else {
+                openSettings();
+            }
+        });
 
         etCommand.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEND) {
+            if (actionId == EditorInfo.IME_ACTION_SEND
+                    || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_UNSPECIFIED
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN)) {
                 sendTypedCommand();
                 return true;
             }
             return false;
         });
+        etCommand.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN
+                    && !event.isShiftPressed()) {
+                sendTypedCommand();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void cancelCurrentListen() {
+        isListeningNow = false;
+        if (directSpeech != null) {
+            directSpeech.pause();
+        }
+        orbCoreRing.setScaleX(1f);
+        orbCoreRing.setScaleY(1f);
+        AnuEventBus.postPauseBackgroundListening(false);
+        resetOrbToIdle();
+    }
+
+    private boolean isCurrentlySpeaking() {
+        return isSpeakingNow || FemaleVoiceManager.isAnySpeaking()
+                || (localVoice != null && localVoice.isSpeaking());
+    }
+
+    private void stopAllSpeaking() {
+        isSpeakingNow = false;
+        if (localVoice != null) {
+            localVoice.stop();
+        }
+        AnuEventBus.postStopSpeakingRequested();
+        btnStopSpeaking.setVisibility(View.GONE);
+        tvLiveBadge.setTextColor(ContextCompat.getColor(this, R.color.status_green));
+        btnMicInput.setColorFilter(android.graphics.Color.parseColor("#E2E8F0"));
+        resetOrbToIdle();
     }
 
     private void openSettings() {
@@ -160,10 +276,11 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         directSpeech = new OfflineSpeechEngine(this, new OfflineSpeechEngine.Callback() {
             @Override
             public void onListeningStarted() {
+                isListeningNow = true;
                 boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(MainActivity.this));
                 setOrbMode(VoiceOrbView.Mode.LISTENING,
                         en ? "● Listening" : "● শুনছি",
-                        en ? "I'm listening... go ahead!" : "আমি শুনছি... বলো!");
+                        en ? "I'm listening... speak now!" : "বলো বস, আমি মন দিয়ে শুনছি...");
             }
 
             @Override
@@ -183,19 +300,29 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
 
             @Override
             public void onFinalResult(String text) {
+                isListeningNow = false;
                 orbCoreRing.setScaleX(1f);
                 orbCoreRing.setScaleY(1f);
+                AnuEventBus.postPauseBackgroundListening(false);
                 resetOrbToIdle();
                 handleDirectVoiceResult(text);
             }
 
             @Override
             public void onError(int errorCode, boolean isFatal) {
+                isListeningNow = false;
                 orbCoreRing.setScaleX(1f);
                 orbCoreRing.setScaleY(1f);
-                resetOrbToIdle();
-                if (isFatal) {
+                boolean quickAbort = directSpeech != null && directSpeech.wasQuickAbort();
+                if (!OfflineSpeechEngine.isNoSpeechOrTimeout(errorCode) || quickAbort) {
+                    resetOrbToIdle();
                     launchSystemSpeechDialogFallback();
+                } else {
+                    AnuEventBus.postPauseBackgroundListening(false);
+                    boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(MainActivity.this));
+                    setOrbMode(VoiceOrbView.Mode.IDLE,
+                            en ? "● Ready" : "● প্রস্তুত",
+                            en ? "Didn't catch that—tap orb to speak" : "কিছু শুনতে পাইনি—আবার ট্যাপ করে বলো বস");
                 }
             }
         });
@@ -216,18 +343,22 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             requestEssentialPermissions();
             return;
         }
-        if (AnuAssistantService.isRunning) {
-            Intent trigger = new Intent(this, AnuAssistantService.class);
-            trigger.setAction(AnuAssistantService.ACTION_TRIGGER_LISTEN);
-            startService(trigger);
+
+        stopAllSpeaking();
+        AnuEventBus.postPauseBackgroundListening(true);
+
+        if (directSpeech != null && directSpeech.isAvailable()) {
+            isListeningNow = true;
             boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
             setOrbMode(VoiceOrbView.Mode.LISTENING,
                     en ? "● Listening" : "● শুনছি",
-                    en ? "All ears, Boss... speak now!" : "বলো বস, মন দিয়ে শুনছি...");
-            return;
-        }
-        if (directSpeech != null && directSpeech.isAvailable()) {
-            directSpeech.startOnce(false);
+                    en ? "Starting mic..." : "মাইক চালু হচ্ছে...");
+            // Brief delay ensures background service releases microphone cleanly before foreground STT starts
+            orbCoreRing.postDelayed(() -> {
+                if (!isFinishing() && directSpeech != null && isListeningNow) {
+                    directSpeech.startOnce(false);
+                }
+            }, AnuAssistantService.isRunning ? 220L : 40L);
         } else {
             launchSystemSpeechDialogFallback();
         }
@@ -242,6 +373,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             intent.putExtra(RecognizerIntent.EXTRA_PROMPT, en ? "Speak to Anu..." : "অণুকে কিছু বলুন...");
             speechIntentLauncher.launch(intent);
         } catch (Exception e) {
+            AnuEventBus.postPauseBackgroundListening(false);
             Toast.makeText(this, "ভয়েস ইনপুট পাওয়া যায়নি; নিচে টাইপ করে কথা বলুন।", Toast.LENGTH_SHORT).show();
         }
     }
@@ -254,7 +386,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     }
 
     private void runCommand(String cmd) {
+        stopAllSpeaking();
         appendUserMessage(cmd);
+        boolean stopSpeechOnly = AnuBrain.isStopSpeechCommand(cmd);
         boolean en = AnuSettingsPrefs.shouldReplyInEnglish(this, cmd);
         setOrbMode(VoiceOrbView.Mode.THINKING,
                 en ? "● Working" : "● কাজ করছি",
@@ -264,7 +398,9 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
             runOnUiThread(() -> {
                 appendAnuMessage(reply);
                 resetOrbToIdle();
-                localVoice.speak(reply);
+                if (!stopSpeechOnly) {
+                    localVoice.speak(reply);
+                }
                 refreshUiState();
             });
         });
@@ -400,7 +536,7 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         etCommand.setHint(en ? "Type or speak in English / বাংলা..." : "বাংলা বা English-এ বলুন বা লিখুন...");
 
         boolean accOn = AnuAccessibilityService.isConnected();
-        bannerEnableControl.setVisibility(accOn ? View.GONE : View.VISIBLE);
+        bannerEnableControl.setVisibility((accOn || imeCurrentlyVisible) ? View.GONE : View.VISIBLE);
         if (!accOn) {
             bannerEnableControl.setText(en
                     ? "Enable Accessibility in Settings for full voice control →"
@@ -465,6 +601,12 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        AnuEventBus.postPauseBackgroundListening(false);
+    }
+
+    @Override
     public void onUserSpoke(String text) {
         appendUserMessage(text);
     }
@@ -479,15 +621,36 @@ public class MainActivity extends AppCompatActivity implements AnuEventBus.Liste
         setOrbMode(active ? VoiceOrbView.Mode.LISTENING : VoiceOrbView.Mode.IDLE,
                 active ? "● শুনছি" : "● প্রস্তুত",
                 statusText);
-        refreshUiState();
     }
 
     @Override
     public void onSpeakingChanged(boolean speaking) {
+        isSpeakingNow = speaking;
         boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
-        setOrbMode(speaking ? VoiceOrbView.Mode.SPEAKING : VoiceOrbView.Mode.IDLE,
-                speaking ? (en ? "● Speaking" : "● বলছি") : (en ? "● Ready" : "● প্রস্তুত"),
-                null);
+        btnStopSpeaking.setVisibility(speaking ? View.VISIBLE : View.GONE);
+        if (speaking) {
+            tvLiveBadge.setTextColor(android.graphics.Color.parseColor("#FCA5A5"));
+            btnMicInput.setColorFilter(android.graphics.Color.parseColor("#FCA5A5"));
+            setOrbMode(VoiceOrbView.Mode.SPEAKING,
+                    en ? "■ Stop" : "■ থামান",
+                    en ? "Speaking... tap orb or Stop to interrupt" : "অণু বলছে... থামাতে অরব বা Stop-এ ট্যাপ করুন");
+        } else {
+            tvLiveBadge.setTextColor(ContextCompat.getColor(this, R.color.status_green));
+            btnMicInput.setColorFilter(android.graphics.Color.parseColor("#E2E8F0"));
+            resetOrbToIdle();
+        }
+    }
+
+    @Override
+    public void onStopSpeakingRequested() {
+        isSpeakingNow = false;
+        if (localVoice != null) {
+            localVoice.stop();
+        }
+        btnStopSpeaking.setVisibility(View.GONE);
+        tvLiveBadge.setTextColor(ContextCompat.getColor(this, R.color.status_green));
+        btnMicInput.setColorFilter(android.graphics.Color.parseColor("#E2E8F0"));
+        resetOrbToIdle();
     }
 
     @Override

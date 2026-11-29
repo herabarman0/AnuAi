@@ -26,6 +26,7 @@ import java.util.concurrent.Executors;
 public class AnuAssistantService extends Service implements AnuEventBus.Listener {
 
     public static final String ACTION_TRIGGER_LISTEN = "com.herabarman.anuai.ACTION_TRIGGER_LISTEN";
+    public static final String EXTRA_AUTO_LISTEN = "com.herabarman.anuai.EXTRA_AUTO_LISTEN";
     public static volatile boolean isRunning = false;
 
     private OfflineSpeechEngine speechEngine;
@@ -34,6 +35,14 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
     private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean awaitFollowUpCommand = false;
+    private boolean foregroundMicLock = false;
+
+    private final Runnable resumeListeningRunnable = () -> {
+        if (isRunning && !foregroundMicLock && !FemaleVoiceManager.isAnySpeaking()
+                && speechEngine != null && speechEngine.isAvailable()) {
+            speechEngine.startOnce(true);
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -71,7 +80,14 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
             @Override
             public void onError(int errorCode, boolean isFatal) {
                 if (isFatal) {
-                    AnuEventBus.postState("ভয়েস সার্ভিস অনুপলব্ধ", false);
+                    AnuEventBus.postState("ভয়েস ট্যাপ করুন অথবা টাইপ করুন", false);
+                    if (awaitFollowUpCommand && !foregroundMicLock) {
+                        awaitFollowUpCommand = false;
+                        openMainAutoListenFallback();
+                    }
+                } else if (awaitFollowUpCommand && !foregroundMicLock && speechEngine != null && speechEngine.wasQuickAbort()) {
+                    awaitFollowUpCommand = false;
+                    openMainAutoListenFallback();
                 }
             }
         });
@@ -88,16 +104,34 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_TRIGGER_LISTEN.equals(intent.getAction())) {
+            if (voiceManager != null && voiceManager.isSpeaking()) {
+                voiceManager.stop();
+            }
+            if (speechEngine == null || !speechEngine.isAvailable()) {
+                openMainAutoListenFallback();
+                return START_STICKY;
+            }
             awaitFollowUpCommand = true;
-            boolean en = AnuSettingsPrefs.LANG_EN.equals(AnuSettingsPrefs.getLanguageMode(this));
-            if (voiceManager != null) {
-                voiceManager.speak(en ? "Yes Boss, I'm all ears!" : "হ্যাঁ বস, হুকুম করো—আমি শুনছি!");
-            }
-            if (speechEngine != null && speechEngine.isAvailable()) {
-                speechEngine.startOnce(true);
-            }
+            mainHandler.removeCallbacks(resumeListeningRunnable);
+            mainHandler.postDelayed(() -> {
+                if (speechEngine != null && speechEngine.isAvailable() && !foregroundMicLock) {
+                    speechEngine.startOnce(true);
+                } else if (!foregroundMicLock) {
+                    awaitFollowUpCommand = false;
+                    openMainAutoListenFallback();
+                }
+            }, 220L);
         }
         return START_STICKY;
+    }
+
+    private void openMainAutoListenFallback() {
+        try {
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            openIntent.putExtra(EXTRA_AUTO_LISTEN, true);
+            startActivity(openIntent);
+        } catch (Exception ignored) {}
     }
 
     private void startForegroundCompat() {
@@ -122,6 +156,15 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
     }
 
     private void handleSpokenText(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+
+        if (AnuBrain.isStopSpeechCommand(text) && (FemaleVoiceManager.isAnySpeaking() || (voiceManager != null && voiceManager.isSpeaking()))) {
+            awaitFollowUpCommand = false;
+            AnuEventBus.postStopSpeakingRequested();
+            if (voiceManager != null) voiceManager.stop();
+            return;
+        }
+
         WakeWordMatcher.MatchResult match = WakeWordMatcher.check(text);
 
         if (match.woken) {
@@ -129,7 +172,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
             if (match.remainingCommand.isEmpty()) {
                 awaitFollowUpCommand = true;
                 boolean en = AnuSettingsPrefs.shouldReplyInEnglish(this, text);
-                String reply = en ? "Yes Boss, I'm listening!" : "হ্যাঁ বস, বলো—তোমার জন্যই অপেক্ষা করছিলাম!";
+                String reply = en ? "Yes Boss, I'm listening!" : "হ্যাঁ বস, বলো—শুনছি!";
                 AnuEventBus.postAnuReplied(reply);
                 voiceManager.speak(reply);
             } else {
@@ -144,10 +187,15 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
     }
 
     private void executeWithAi(String command) {
+        boolean stopOnly = AnuBrain.isStopSpeechCommand(command);
         aiExecutor.execute(() -> {
             String reply = anuBrain.processInput(command);
             AnuEventBus.postAnuReplied(reply);
-            mainHandler.post(() -> voiceManager.speak(reply));
+            if (!stopOnly) {
+                mainHandler.post(() -> {
+                    if (voiceManager != null) voiceManager.speak(reply);
+                });
+            }
         });
     }
 
@@ -174,10 +222,39 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
         }
     }
 
+    @Override
+    public void onStopSpeakingRequested() {
+        awaitFollowUpCommand = false;
+        if (voiceManager != null) {
+            voiceManager.stop();
+        }
+    }
+
+    @Override
+    public void onPauseBackgroundListening(boolean pause) {
+        foregroundMicLock = pause;
+        mainHandler.removeCallbacks(resumeListeningRunnable);
+        if (pause) {
+            if (speechEngine != null) speechEngine.pause();
+        } else {
+            mainHandler.postDelayed(resumeListeningRunnable, 450L);
+        }
+    }
+
     @Override public void onUserSpoke(String text) {}
     @Override public void onAnuReplied(String text) {}
     @Override public void onStateChanged(String statusText, boolean active) {}
-    @Override public void onSpeakingChanged(boolean speaking) {}
+
+    @Override
+    public void onSpeakingChanged(boolean speaking) {
+        mainHandler.removeCallbacks(resumeListeningRunnable);
+        if (speaking) {
+            if (speechEngine != null) speechEngine.pause();
+        } else if (isRunning && !foregroundMicLock) {
+            mainHandler.postDelayed(resumeListeningRunnable, 500L);
+        }
+    }
+
     @Override public void onAudioLevelChanged(float level) {}
     @Override public void onPartialSpeech(String partialText) {}
 
@@ -185,6 +262,7 @@ public class AnuAssistantService extends Service implements AnuEventBus.Listener
     public void onDestroy() {
         super.onDestroy();
         isRunning = false;
+        mainHandler.removeCallbacksAndMessages(null);
         AnuEventBus.unregister(this);
         AnuEventBus.postState("কথা বলতে ট্যাপ করুন", false);
         if (speechEngine != null) speechEngine.destroy();

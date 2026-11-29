@@ -13,6 +13,7 @@ public final class AnuSettingsPrefs {
     private static final String KEY_VOICE_EN = "tts_voice_en";
     private static final String KEY_AUTO_SPEAK = "auto_speak";
     private static final String KEY_ACTIVE_MODEL_NAME = "active_model_name";
+    private static final String KEY_ACTIVE_MODEL_PATH = "active_model_path";
     private static final String KEY_ROMANTIC_BOSS_MODE = "romantic_boss_mode";
     private static final String KEY_EYE_GESTURE_ENABLED = "eye_gesture_enabled";
     private static final String KEY_HAND_GESTURE_ENABLED = "hand_gesture_enabled";
@@ -36,6 +37,14 @@ public final class AnuSettingsPrefs {
 
     public static void setActiveModelName(Context context, String name) {
         prefs(context).edit().putString(KEY_ACTIVE_MODEL_NAME, name == null ? "" : name).apply();
+    }
+
+    public static String getActiveModelPath(Context context) {
+        return prefs(context).getString(KEY_ACTIVE_MODEL_PATH, "");
+    }
+
+    public static void setActiveModelPath(Context context, String path) {
+        prefs(context).edit().putString(KEY_ACTIVE_MODEL_PATH, path == null ? "" : path).apply();
     }
 
     public static String getLanguageMode(Context context) {

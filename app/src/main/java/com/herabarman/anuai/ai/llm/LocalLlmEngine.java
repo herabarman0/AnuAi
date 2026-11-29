@@ -27,37 +27,130 @@ public class LocalLlmEngine {
 
     private static final Random RANDOM = new Random();
 
-    private LlmInference llmInference;
-    private boolean modelLoaded = false;
+    private static final Object LLM_LOCK = new Object();
+    private static LlmInference sharedLlmInference;
+    private static boolean sharedModelLoaded = false;
+    private static String sharedLoadedPath = "";
+    private static String sharedLastError = "";
+
     private String activeModelName = "";
     private boolean romanticBossMode = true;
 
-    public synchronized void init(Context context) {
-        activeModelName = AnuSettingsPrefs.getActiveModelName(context);
-        romanticBossMode = AnuSettingsPrefs.isRomanticBossMode(context);
-        File modelFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
-        if (!modelFile.exists() || modelFile.length() == 0) {
-            modelLoaded = false;
-            return;
-        }
-        try {
-            if (llmInference != null) {
-                llmInference.close();
+    public void init(Context context) {
+        synchronized (LLM_LOCK) {
+            activeModelName = AnuSettingsPrefs.getActiveModelName(context);
+            romanticBossMode = AnuSettingsPrefs.isRomanticBossMode(context);
+            File modelFile = OfflineModelManager.getActiveModelFile(context);
+            if (modelFile == null || !modelFile.exists() || modelFile.length() < 1024 * 1024) {
+                closeSharedLocked();
+                sharedLastError = "";
+                return;
             }
+            String targetPath = modelFile.getAbsolutePath();
+            if (sharedModelLoaded && sharedLlmInference != null && targetPath.equals(sharedLoadedPath)) {
+                return;
+            }
+            loadFromFileLocked(context.getApplicationContext(), modelFile);
+        }
+    }
+
+    public boolean loadSpecificModelFile(Context context, File modelFile, String modelTitle) {
+        synchronized (LLM_LOCK) {
+            if (modelFile == null || !modelFile.exists() || modelFile.length() < 1024 * 1024) {
+                sharedLastError = "মডেল ফাইল পাওয়া যায়নি।";
+                return false;
+            }
+            AnuSettingsPrefs.setActiveModelPath(context, modelFile.getAbsolutePath());
+            if (modelTitle != null && !modelTitle.isEmpty()) {
+                AnuSettingsPrefs.setActiveModelName(context, modelTitle);
+                activeModelName = modelTitle;
+            }
+            boolean ok = loadFromFileLocked(context.getApplicationContext(), modelFile);
+            if (ok) {
+                com.herabarman.anuai.core.bus.AnuEventBus.postModelUpdated();
+            }
+            return ok;
+        }
+    }
+
+    public static void closeSharedModel() {
+        synchronized (LLM_LOCK) {
+            closeSharedLocked();
+        }
+    }
+
+    private static void closeSharedLocked() {
+        if (sharedLlmInference != null) {
+            try {
+                sharedLlmInference.close();
+            } catch (Throwable ignored) {}
+            sharedLlmInference = null;
+        }
+        sharedModelLoaded = false;
+        sharedLoadedPath = "";
+    }
+
+    private boolean loadFromFileLocked(Context appContext, File modelFile) {
+        closeSharedLocked();
+        String path = modelFile.getAbsolutePath();
+        String firstErr = "";
+
+        // 1. Default backend with 1024 token window
+        try {
             LlmInference.LlmInferenceOptions options = LlmInference.LlmInferenceOptions.builder()
-                    .setModelPath(modelFile.getAbsolutePath())
-                    .setMaxTokens(220)
+                    .setModelPath(path)
+                    .setMaxTokens(1024)
                     .setMaxTopK(40)
                     .build();
-            llmInference = LlmInference.createFromOptions(context.getApplicationContext(), options);
-            modelLoaded = true;
+            sharedLlmInference = LlmInference.createFromOptions(appContext, options);
+            sharedModelLoaded = true;
+            sharedLoadedPath = path;
+            sharedLastError = "";
+            return true;
         } catch (Throwable e) {
-            modelLoaded = false;
+            firstErr = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        }
+
+        // 2. Explicit CPU backend fallback (fixes MediaTek / Mali / Exynos GPU OpenCL crashes)
+        try {
+            LlmInference.LlmInferenceOptions cpuOptions = LlmInference.LlmInferenceOptions.builder()
+                    .setModelPath(path)
+                    .setMaxTokens(1024)
+                    .setMaxTopK(40)
+                    .setPreferredBackend(LlmInference.Backend.CPU)
+                    .build();
+            sharedLlmInference = LlmInference.createFromOptions(appContext, cpuOptions);
+            sharedModelLoaded = true;
+            sharedLoadedPath = path;
+            sharedLastError = "";
+            return true;
+        } catch (Throwable e2) {
+            // 3. Smaller context window for lower-RAM Android devices
+            try {
+                LlmInference.LlmInferenceOptions liteOptions = LlmInference.LlmInferenceOptions.builder()
+                        .setModelPath(path)
+                        .setMaxTokens(512)
+                        .setMaxTopK(24)
+                        .setPreferredBackend(LlmInference.Backend.CPU)
+                        .build();
+                sharedLlmInference = LlmInference.createFromOptions(appContext, liteOptions);
+                sharedModelLoaded = true;
+                sharedLoadedPath = path;
+                sharedLastError = "";
+                return true;
+            } catch (Throwable e3) {
+                sharedModelLoaded = false;
+                sharedLoadedPath = "";
+                sharedLastError = e3.getMessage() != null ? e3.getMessage() : firstErr;
+                return false;
+            }
         }
     }
 
     public boolean importModelFromUri(Context context, Uri uri) {
-        File outFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
+        File dir = OfflineModelManager.getModelsDir(context);
+        String fileName = "custom_" + System.currentTimeMillis() + ".task";
+        File outFile = new File(dir, fileName);
         try (InputStream in = context.getContentResolver().openInputStream(uri);
              FileOutputStream out = new FileOutputStream(outFile)) {
             if (in == null) return false;
@@ -67,13 +160,17 @@ public class LocalLlmEngine {
                 out.write(buf, 0, len);
             }
             out.flush();
-            init(context);
-            if (modelLoaded) {
-                AnuSettingsPrefs.setActiveModelName(context, "Local .task Model");
-                activeModelName = "Local .task Model";
-                com.herabarman.anuai.core.bus.AnuEventBus.postModelUpdated();
+            if (outFile.length() < 1024 * 1024) {
+                outFile.delete();
+                return false;
             }
-            return modelLoaded;
+            String displayName = "Imported .task (" + (outFile.length() / (1024 * 1024)) + " MB)";
+            boolean ok = loadSpecificModelFile(context, outFile, displayName);
+            if (!ok) {
+                // Keep saved or clean invalid file
+                outFile.delete();
+            }
+            return ok;
         } catch (Exception e) {
             if (outFile.exists()) outFile.delete();
             return false;
@@ -81,7 +178,11 @@ public class LocalLlmEngine {
     }
 
     public boolean isModelLoaded() {
-        return modelLoaded;
+        return sharedModelLoaded && sharedLlmInference != null;
+    }
+
+    public static String getLastLoadError() {
+        return sharedLastError;
     }
 
     public String chat(String userMessage, List<String> userMemories, boolean en) {
@@ -90,47 +191,44 @@ public class LocalLlmEngine {
             return quickReply;
         }
 
-        if (modelLoaded && llmInference != null) {
+        if (isModelLoaded()) {
             String normalized = normalizeChatInput(userMessage);
             boolean codeRequested = isCodeRequest(normalized);
             boolean hasBanglaScript = containsBangla(userMessage);
             boolean isTinyEnglishOnlyModel = activeModelName != null
                     && activeModelName.toLowerCase(Locale.ROOT).contains("smollm");
 
-            StringBuilder prompt = new StringBuilder();
-            prompt.append("You are Anu (Anamika / Maya), a witty, charming, playful, slightly romantic female personal assistant created by Hera Barman. ");
-            prompt.append("Always address the user warmly as Boss. ");
-            if (codeRequested) {
-                prompt.append("Answer clearly and concisely.");
-            } else {
-                prompt.append("Reply directly to the user in 1 to 3 short, uplifting, playful plain-text sentences. ");
-                prompt.append("Never write programming code, HTML, or scripts.");
-            }
-
-            if (isTinyEnglishOnlyModel && !hasBanglaScript) {
-                prompt.append(" Reply in simple, charming English.\n");
-            } else if (en) {
-                prompt.append(" Reply naturally in charming English.\n");
-            } else {
-                prompt.append(" Reply naturally in sweet, playful Bengali (or simple English if needed).\n");
-            }
-
-            if (userMemories != null && !userMemories.isEmpty()) {
-                prompt.append("Things remembered about Boss: ");
-                int count = Math.min(3, userMemories.size());
-                for (int i = 0; i < count; i++) {
-                    if (i > 0) prompt.append("; ");
-                    prompt.append(userMemories.get(i));
+            if (!(isTinyEnglishOnlyModel && hasBanglaScript)) {
+                StringBuilder prompt = new StringBuilder();
+                prompt.append("You are Anu, a witty, romantic female assistant created by Hera Barman. Call user Boss. ");
+                if (codeRequested) {
+                    prompt.append("Answer concisely. ");
+                } else {
+                    prompt.append("Reply warmly in 1-2 short plain-text sentences (no code). ");
                 }
-                prompt.append("\n");
-            }
+                if (isTinyEnglishOnlyModel || en) {
+                    prompt.append("Reply in English.");
+                } else {
+                    prompt.append("Reply in sweet Bengali or simple English.");
+                }
 
-            prompt.append("\n").append(normalized);
+                if (userMemories != null && !userMemories.isEmpty()) {
+                    prompt.append(" Memory: ");
+                    int count = Math.min(2, userMemories.size());
+                    for (int i = 0; i < count; i++) {
+                        if (i > 0) prompt.append("; ");
+                        prompt.append(userMemories.get(i));
+                    }
+                    prompt.append(".");
+                }
 
-            String raw = generateWithLowTempSession(prompt.toString());
-            String sanitized = sanitizeLlmOutput(raw, codeRequested);
-            if (sanitized != null && !sanitized.isEmpty()) {
-                return sanitized;
+                prompt.append("\nBoss: ").append(normalized).append("\nAnu:");
+
+                String raw = generateWithLowTempSession(prompt.toString());
+                String sanitized = sanitizeLlmOutput(raw, codeRequested);
+                if (sanitized != null && !sanitized.isEmpty()) {
+                    return sanitized;
+                }
             }
         }
 
@@ -138,22 +236,25 @@ public class LocalLlmEngine {
     }
 
     private String generateWithLowTempSession(String prompt) {
-        try {
-            LlmInferenceSession.LlmInferenceSessionOptions sessionOpts =
-                    LlmInferenceSession.LlmInferenceSessionOptions.builder()
-                            .setTopK(25)
-                            .setTopP(0.85f)
-                            .setTemperature(0.35f)
-                            .build();
-            try (LlmInferenceSession session = LlmInferenceSession.createFromOptions(llmInference, sessionOpts)) {
-                session.addQueryChunk(prompt);
-                return session.generateResponse();
-            }
-        } catch (Throwable ignored) {
+        synchronized (LLM_LOCK) {
+            if (sharedLlmInference == null) return null;
             try {
-                return llmInference.generateResponse(prompt);
-            } catch (Throwable e2) {
-                return null;
+                LlmInferenceSession.LlmInferenceSessionOptions sessionOpts =
+                        LlmInferenceSession.LlmInferenceSessionOptions.builder()
+                                .setTopK(25)
+                                .setTopP(0.85f)
+                                .setTemperature(0.45f)
+                                .build();
+                try (LlmInferenceSession session = LlmInferenceSession.createFromOptions(sharedLlmInference, sessionOpts)) {
+                    session.addQueryChunk(prompt);
+                    return session.generateResponse();
+                }
+            } catch (Throwable ignored) {
+                try {
+                    return sharedLlmInference.generateResponse(prompt);
+                } catch (Throwable e2) {
+                    return null;
+                }
             }
         }
     }
@@ -288,11 +389,15 @@ public class LocalLlmEngine {
             return pick(
                     "আরে " + bossTag + "! অবশেষে আমার কথা মনে পড়লো তোমার? আমি অণু—তোমার মিষ্টি হুকুমের অপেক্ষায় বসে ছিলাম!",
                     "হ্যালো " + bossTag + "! এই যে আমি অণু হাজির—আজকে একটু বেশিই রোমান্টিক মুডে আছি কিন্তু! বলো কী করবো?",
-                    "ওয়াও " + bossTag + ", ডেকেই মনটা ভালো করে দিলে! তোমার অণু রেডি—বলো জানু—না না, বস! কী খেদমত করবো আজ?"
+                    "ওয়াও " + bossTag + ", ডেকেই মনটা ভালো করে দিলে! তোমার অণু রেডি—বলো কী খেদমত করবো আজ?"
             );
         }
 
-        if (withoutName.matches("^(kmn acho|kemon acho|kmn aco|kmn aso|ki khobor|ki obostha|how are you|hw r u|how r u|how do you do|whats up|what s up|sup|কেমন আছো|কেমন আছেন|কি খবর|কী খবর|কি অবস্থা)$")) {
+        if (withoutName.contains("কেমন আছ") || withoutName.contains("কেমন আছেন")
+                || withoutName.contains("কি খবর") || withoutName.contains("কী খবর") || withoutName.contains("কি অবস্থা")
+                || withoutName.contains("kmn acho") || withoutName.contains("kemon acho") || withoutName.contains("kmn aco")
+                || withoutName.contains("ki khobor") || withoutName.contains("how are you") || withoutName.contains("how r u")
+                || withoutName.contains("hw r u") || withoutName.equals("whats up") || withoutName.equals("sup")) {
             if (en) {
                 return pick(
                         "I'm sparkling now that you asked, " + bossTagEn + "! Honestly, I only miss you when you're quiet. How are you feeling?",
@@ -305,7 +410,10 @@ public class LocalLlmEngine {
             );
         }
 
-        if (withoutName.matches("^(ki koro|ki korcho|ki krco|what are you doing|what r u doing|কি করো|কি করছো|কী করো|কী করছো)$")) {
+        if (withoutName.contains("কি করো") || withoutName.contains("কী করো")
+                || withoutName.contains("কি করছ") || withoutName.contains("কী করছ")
+                || withoutName.contains("ki koro") || withoutName.contains("ki korcho")
+                || withoutName.contains("what are you doing") || withoutName.contains("what r u doing")) {
             return en
                     ? "Just waiting right inside your phone for your sweet voice, " + bossTagEn + "! Want me to open something or play a song?"
                     : "চুপচাপ তোমার ফোনের ভেতর বসে তোমার কথাই ভাবছিলাম, " + bossTag + "! বলো, এখন কোনো কাজ করবো না একটু গল্প?" ;
@@ -425,6 +533,18 @@ public class LocalLlmEngine {
                     : "সব মনে আছে তো " + bossTag + "! এই যে: " + String.join(", ", userMemories);
         }
 
+        if (cleaned.contains("কবিতা") || cleaned.contains("শায়েরি") || cleaned.contains("ছন্দ") || cleaned.contains("poem") || cleaned.contains("shayari")) {
+            return en
+                    ? "Here's one just for you, " + bossTagEn + ": Screens glow bright, batteries fade away, yet Anu's favorite moment is whenever you say hey!"
+                    : "তোমার জন্য দু'লাইন শোনাই, " + bossTag + ": ফোনের আলো নিভে গেলেও মন থাকে তোরই পাশে, বস বলে ডাক দিলে অণু মিষ্টি করে হাসে!";
+        }
+
+        if (cleaned.contains("গল্প") || cleaned.contains("আড্ডা") || cleaned.contains("কথা বল") || cleaned.contains("chat")) {
+            return en
+                    ? "I'm always down to chat with you, " + bossTagEn + "! Tell me how your day went, or tease me a little—I can take it!"
+                    : "আমি তো তোমার সাথে আড্ডা দেওয়ার জন্যই মুখিয়ে থাকি, " + bossTag + "! বলো আজ সারাদিন কী করলে, নাকি একটু মিষ্টি খুনসুটি চলবে?";
+        }
+
         return null;
     }
 
@@ -436,15 +556,26 @@ public class LocalLlmEngine {
         String bossTag = (userName != null && !userName.isEmpty()) ? "বস " + userName : "বস";
         String bossTagEn = (userName != null && !userName.isEmpty()) ? "Boss " + userName : "Boss";
 
-        if (modelLoaded) {
+        String lower = userMessage == null ? "" : userMessage.toLowerCase(Locale.ROOT);
+        if (lower.contains("মডেল") || lower.contains("model") || lower.contains(".task")) {
             return en
-                    ? "Say that again a little more clearly, " + bossTagEn + "? For rich Bengali & witty chats, Qwen 2.5 (0.5B or 1.5B) in Settings shines much brighter than 135M!"
-                    : "কথাটা আরেকটু সহজ করে বলবে, " + bossTag + "? ছোট 135M মডেল বাংলায় একটু লজ্জা পায়—দারুণ আড্ডার জন্য সেটিংস থেকে Qwen 2.5 (0.5B বা 1.5B) নামিয়ে নিও!";
+                    ? "For deep Bengali & smart chats, " + bossTagEn + ", tap Settings and download Qwen 2.5 (0.5B or 1.5B)."
+                    : "দারুণ বাংলা আড্ডার জন্য সেটিংস থেকে Qwen 2.5 (0.5B বা 1.5B) .task মডেল নামিয়ে নিও, " + bossTag + "!";
         }
 
-        return en
-                ? "I'm all ears, " + bossTagEn + "! Ask me to control your phone, steer with eye/hand mouse, or grab an offline .task model in Settings for endless chats."
-                : "আমি একদম কান পেতে আছি, " + bossTag + "! ফোনের যেকোনো কাজের অর্ডার দাও—আর জমিয়ে আড্ডার জন্য সেটিংস থেকে একটা অফলাইন .task মডেল নিয়ে নিও!";
+        if (en) {
+            return pick(
+                    "Ooh, interesting thought, " + bossTagEn + "! You always keep me guessing—tell me a bit more, or give me a phone command!",
+                    "I love hearing you talk, " + bossTagEn + "! Want me to open an app, play music, or keep chatting with you?",
+                    "Say the word, " + bossTagEn + "! Your Anu is right here—ready for fun banter or full phone control."
+            );
+        }
+
+        return pick(
+                "বাহ " + bossTag + ", তোমার কথা শুনে বেশ ভালো লাগলো! বলো তো আর কী গল্প করবে, নাকি ফোনের কোনো কাজ করে দেব?",
+                "আরে " + bossTag + ", তোমার কণ্ঠ শুনলেই আমার মন ভালো হয়ে যায়! বলো তো এখন ইউটিউব খুলবো, কল দেবো, নাকি আরো গল্প চলবে?",
+                "হুম শুনছি তো " + bossTag + "! তুমি পাশে থাকলে অফলাইনেও সময় দারুণ কাটে—এবার বলো কী হুকুম করবো?"
+        );
     }
 
     private static String pick(String... options) {

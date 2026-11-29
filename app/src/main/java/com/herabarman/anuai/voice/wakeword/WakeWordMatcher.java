@@ -28,12 +28,12 @@ public class WakeWordMatcher {
         String lower = trimmed.toLowerCase(Locale.ROOT);
 
         for (String wake : AppConstants.WAKE_WORDS) {
-            Pattern p = Pattern.compile("(^|\\s)" + Pattern.quote(wake) + "($|[\\s,।!?]+)");
+            Pattern p = Pattern.compile("(^|\\s)" + Pattern.quote(wake) + "(?:কে)?($|[\\s,।!?:\\-]+)");
             Matcher m = p.matcher(lower);
             if (m.find()) {
                 int endIdx = Math.min(trimmed.length(), m.end());
                 String after = trimmed.substring(endIdx).trim();
-                after = after.replaceFirst("^[,।!?\\s]+", "");
+                after = after.replaceFirst("^[,।!?:\\-\\s]+", "");
                 return new MatchResult(true, wake, after);
             }
         }

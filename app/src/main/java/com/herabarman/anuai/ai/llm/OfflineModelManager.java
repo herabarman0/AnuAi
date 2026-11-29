@@ -53,6 +53,20 @@ public class OfflineModelManager {
         void onCancelled();
     }
 
+    public static class SavedModelInfo {
+        public final File file;
+        public final String displayName;
+        public final long sizeBytes;
+        public final boolean isActive;
+
+        public SavedModelInfo(File file, String displayName, long sizeBytes, boolean isActive) {
+            this.file = file;
+            this.displayName = displayName;
+            this.sizeBytes = sizeBytes;
+            this.isActive = isActive;
+        }
+    }
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile boolean isDownloading = false;
@@ -63,8 +77,8 @@ public class OfflineModelManager {
                 "smollm_135m",
                 "SmolLM 135M (Mini)",
                 "~150 MB",
-                "বেসিক পরীক্ষা ও সহজ ইংরেজি (বাংলার জন্য Qwen 0.5B/1.5B নিন)",
-                "Tiny test model for basic English only (use Qwen for smart chat)",
+                "হালকা ও দ্রুত — বেসিক ইংরেজি চ্যাটের জন্য",
+                "Tiny & fast test model for basic English chat",
                 "litert-community/SmolLM-135M-Instruct",
                 null
         ));
@@ -84,7 +98,7 @@ public class OfflineModelManager {
                 "উন্নত বুদ্ধিমত্তা — বাংলা ও ইংরেজিতে নিখুঁত উত্তর",
                 "Smart offline assistant for Bengali & English",
                 "litert-community/Qwen2.5-1.5B-Instruct",
-                "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task"
+                null
         ));
         list.add(new ModelCatalogItem(
                 "phi4_mini",
@@ -93,9 +107,94 @@ public class OfflineModelManager {
                 "হাই-কোয়ালিটি রিজনিং — ৬+ GB র‍্যাম ফোনের জন্য",
                 "High-capability reasoning for 6GB+ RAM devices",
                 "litert-community/Phi-4-mini-instruct",
-                "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/main/phi4_q8_ekv1280.task"
+                null
         ));
         return list;
+    }
+
+    public static File getModelsDir(Context context) {
+        File dir = new File(context.getFilesDir(), "anu_models");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        // Migrate legacy single-file model if present so existing users never lose it
+        File legacy = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
+        if (legacy.exists() && legacy.length() > 1024 * 1024) {
+            File migrated = new File(dir, "saved_legacy.task");
+            if (!migrated.exists()) {
+                legacy.renameTo(migrated);
+                AnuSettingsPrefs.setActiveModelPath(context, migrated.getAbsolutePath());
+            }
+        }
+        return dir;
+    }
+
+    public static File getModelFileForCatalogId(Context context, String catalogId) {
+        String safeId = (catalogId == null || catalogId.trim().isEmpty())
+                ? "custom_" + System.currentTimeMillis()
+                : catalogId.replaceAll("[^a-zA-Z0-9_\\-]", "_");
+        return new File(getModelsDir(context), safeId + ".task");
+    }
+
+    public static boolean isCatalogModelDownloaded(Context context, String catalogId) {
+        File f = getModelFileForCatalogId(context, catalogId);
+        return f.exists() && f.length() > 1024 * 1024;
+    }
+
+    public static File getActiveModelFile(Context context) {
+        getModelsDir(context); // ensure legacy migration runs
+        String savedPath = AnuSettingsPrefs.getActiveModelPath(context);
+        if (savedPath != null && !savedPath.isEmpty()) {
+            File f = new File(savedPath);
+            if (f.exists() && f.length() > 1024 * 1024) {
+                return f;
+            }
+        }
+        // Fallback: check legacy path or any downloaded .task file in anu_models
+        File legacy = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
+        if (legacy.exists() && legacy.length() > 1024 * 1024) {
+            return legacy;
+        }
+        File[] files = getModelsDir(context).listFiles((dir, name) -> name.endsWith(".task"));
+        if (files != null && files.length > 0) {
+            File newest = files[0];
+            for (File f : files) {
+                if (f.lastModified() > newest.lastModified()) newest = f;
+            }
+            if (newest.length() > 1024 * 1024) {
+                AnuSettingsPrefs.setActiveModelPath(context, newest.getAbsolutePath());
+                return newest;
+            }
+        }
+        return null;
+    }
+
+    public static List<SavedModelInfo> listExtraSavedModels(Context context) {
+        File dir = getModelsDir(context);
+        File active = getActiveModelFile(context);
+        String activePath = active != null ? active.getAbsolutePath() : "";
+        List<ModelCatalogItem> catalog = getCatalog();
+
+        List<SavedModelInfo> extras = new ArrayList<>();
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".task"));
+        if (files == null) return extras;
+
+        for (File f : files) {
+            if (f.length() < 1024 * 1024) continue;
+            boolean inCatalog = false;
+            for (ModelCatalogItem item : catalog) {
+                if ((item.id + ".task").equals(f.getName())) {
+                    inCatalog = true;
+                    break;
+                }
+            }
+            if (!inCatalog) {
+                String label = f.getName().replace(".task", "").replace("_", " ");
+                if (label.startsWith("saved legacy")) label = "Saved .task Model";
+                extras.add(new SavedModelInfo(f, label, f.length(), f.getAbsolutePath().equals(activePath)));
+            }
+        }
+        return extras;
     }
 
     public boolean isDownloading() {
@@ -107,18 +206,52 @@ public class OfflineModelManager {
     }
 
     public static boolean isModelInstalled(Context context) {
-        File f = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
-        return f.exists() && f.length() > 1024 * 1024;
+        File f = getActiveModelFile(context);
+        return f != null && f.exists() && f.length() > 1024 * 1024;
+    }
+
+    public static boolean activateSavedModel(Context context, File file, String title) {
+        if (file == null || !file.exists() || file.length() < 1024 * 1024) {
+            return false;
+        }
+        LocalLlmEngine engine = new LocalLlmEngine();
+        return engine.loadSpecificModelFile(context, file, title);
+    }
+
+    public static boolean deleteSavedModel(Context context, File file) {
+        if (file == null) return true;
+        File currentActive = getActiveModelFile(context);
+        boolean deletingActive = currentActive != null && currentActive.getAbsolutePath().equals(file.getAbsolutePath());
+        if (deletingActive) {
+            LocalLlmEngine.closeSharedModel();
+            AnuSettingsPrefs.setActiveModelPath(context, "");
+            AnuSettingsPrefs.setActiveModelName(context, "");
+        }
+        boolean deleted = !file.exists() || file.delete();
+        if (deletingActive) {
+            // Auto-fallback to another saved model if one exists on disk
+            File next = getActiveModelFile(context);
+            if (next != null) {
+                String nextTitle = findCatalogTitleByFilename(next.getName());
+                activateSavedModel(context, next, nextTitle);
+            } else {
+                AnuEventBus.postModelUpdated();
+            }
+        }
+        return deleted;
+    }
+
+    private static String findCatalogTitleByFilename(String filename) {
+        for (ModelCatalogItem item : getCatalog()) {
+            if ((item.id + ".task").equals(filename)) {
+                return item.title;
+            }
+        }
+        return filename.replace(".task", "");
     }
 
     public static boolean deleteInstalledModel(Context context) {
-        File f = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
-        boolean deleted = !f.exists() || f.delete();
-        if (deleted) {
-            AnuSettingsPrefs.setActiveModelName(context, "");
-            AnuEventBus.postModelUpdated();
-        }
-        return deleted;
+        return deleteSavedModel(context, getActiveModelFile(context));
     }
 
     public void startDownload(Context context, ModelCatalogItem item, DownloadCallback callback) {
@@ -130,8 +263,8 @@ public class OfflineModelManager {
         isDownloading = true;
 
         new Thread(() -> {
-            File targetFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME);
-            File partFile = new File(context.getFilesDir(), AppConstants.OFFLINE_LLM_FILENAME + ".part");
+            File targetFile = getModelFileForCatalogId(context, item.id);
+            File partFile = new File(getModelsDir(context), item.id + ".task.part");
             try {
                 String resolvedUrl = item.directUrl;
                 if (resolvedUrl == null || resolvedUrl.isEmpty()) {
@@ -155,6 +288,13 @@ public class OfflineModelManager {
                 if (code < 200 || code >= 300) {
                     conn.disconnect();
                     postError(callback, "ডাউনলোড ব্যর্থ হয়েছে (HTTP " + code + ")। ইন্টারনেট সংযোগ দেখুন।");
+                    return;
+                }
+
+                String cType = conn.getContentType();
+                if (cType != null && (cType.contains("text/html") || cType.contains("application/json"))) {
+                    conn.disconnect();
+                    postError(callback, "সার্ভার থেকে সঠিক .task ফাইল পাওয়া যায়নি (URL বা অ্যাক্সেস চেক করুন)।");
                     return;
                 }
 
@@ -189,8 +329,9 @@ public class OfflineModelManager {
             postError(callback, "সঠিক http:// বা https:// .task লিংক দিন।");
             return;
         }
+        String customId = "custom_" + Math.abs(trimmed.hashCode());
         ModelCatalogItem custom = new ModelCatalogItem(
-                "custom",
+                customId,
                 "Custom .task Model",
                 "",
                 "", "", null, trimmed
@@ -247,11 +388,18 @@ public class OfflineModelManager {
             return;
         }
 
-        // MediaPipe ইঞ্জিনে তাৎক্ষণিক লোড যাচাই ও সেভ
+        // MediaPipe ইঞ্জিনে তাৎক্ষণিক সিঙ্গেলটন লোড যাচাই ও সেভ (অন্য মডেল ডিলিট না করেই)
         LocalLlmEngine engine = new LocalLlmEngine();
-        engine.init(context);
-        AnuSettingsPrefs.setActiveModelName(context, modelTitle);
-        AnuEventBus.postModelUpdated();
+        boolean loaded = engine.loadSpecificModelFile(context, targetFile, modelTitle);
+        if (!loaded) {
+            AnuSettingsPrefs.setActiveModelPath(context, targetFile.getAbsolutePath());
+            AnuSettingsPrefs.setActiveModelName(context, modelTitle);
+            AnuEventBus.postModelUpdated();
+            String err = LocalLlmEngine.getLastLoadError();
+            postError(callback, modelTitle + " সেভ হয়েছে, কিন্তু ফোনের RAM/ইঞ্জিনে লোড হয়নি"
+                    + (err.isEmpty() ? "" : ": " + err));
+            return;
+        }
 
         mainHandler.post(() -> callback.onSuccess(modelTitle));
     }
@@ -291,8 +439,8 @@ public class OfflineModelManager {
                 else if (lower.contains("f16")) score += 20;
                 else if (lower.contains("f32")) score -= 20;
 
-                if (lower.contains("ekv1280")) score += 10;
-                if (lower.contains("ekv4096")) score += 15;
+                if (lower.contains("ekv1280")) score += 20;
+                if (lower.contains("ekv4096")) score += 10;
 
                 if (score > bestScore) {
                     bestScore = score;

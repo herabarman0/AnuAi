@@ -152,6 +152,29 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/orbContainer" />
 
+    <TextView
+        android:id="@+id/btnStopSpeaking"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_chip_glass"
+        android:clickable="true"
+        android:contentDescription="কথা থামান"
+        android:focusable="true"
+        android:fontFamily="@font/hind_siliguri"
+        android:gravity="center"
+        android:minHeight="48dp"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="10dp"
+        android:text="■  কথা থামান • Stop"
+        android:textColor="#FCA5A5"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvOrbStatus" />
+
     <!-- চ্যাট মেসেজ লিস্ট -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvChat"
@@ -164,7 +187,7 @@
         app:layout_constraintBottom_toTopOf="@id/inputBar"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tvOrbStatus" />
+        app:layout_constraintTop_toBottomOf="@id/btnStopSpeaking" />
 
     <!-- একমাত্র ক্লিন ফ্লোটিং ইনপুট বার -->
     <LinearLayout
@@ -201,7 +224,7 @@
             android:fontFamily="@font/hind_siliguri"
             android:hint="বাংলা বা English-এ বলুন বা লিখুন..."
             android:imeOptions="actionSend"
-            android:inputType="text"
+            android:inputType="textCapSentences|textMultiLine"
             android:maxLines="3"
             android:minHeight="48dp"
             android:paddingHorizontal="12dp"

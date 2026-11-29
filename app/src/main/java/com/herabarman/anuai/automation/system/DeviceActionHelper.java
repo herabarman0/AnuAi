@@ -190,6 +190,30 @@ public class DeviceActionHelper {
         }
     }
 
+    public static String searchWeb(Context context, String query, boolean en) {
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) {
+            return en ? "What would you like me to search, Boss?" : "কী সার্চ করবো বলো বস?";
+        }
+        try {
+            Intent searchIntent = new Intent(Intent.ACTION_WEB_SEARCH);
+            searchIntent.putExtra(SearchManager.QUERY, q);
+            searchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(searchIntent);
+            return en ? "Searching for '" + q + "', Boss!" : "'" + q + "' গুগলে খুঁজে দিচ্ছি বস!";
+        } catch (Exception ignored) {
+            try {
+                Intent browserIntent = new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)));
+                browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(browserIntent);
+                return en ? "Opened search for '" + q + "', Boss!" : "'" + q + "' ব্রাউজারে খুঁজে দিচ্ছি বস!";
+            } catch (Exception e) {
+                return en ? "Could not open browser for search." : "সার্চ করার জন্য ব্রাউজার খোলা যায়নি।";
+            }
+        }
+    }
+
     public static String setAlarmFromText(Context context, String text, boolean en) {
         String normalized = normalizeBengaliDigits(text);
         List<Integer> nums = extractNumbers(normalized);
